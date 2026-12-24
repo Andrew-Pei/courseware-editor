@@ -1,0 +1,2584 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>课件文字编辑器 · 初一科技课互动课件</title>
+<style>
+:root {
+  --bg: #0a0e16;
+  --bg2: #0e1420;
+  --panel: #121a2a;
+  --panel2: #172034;
+  --line: #24314a;
+  --line2: #2f4062;
+  --text: #e8eefc;
+  --muted: #8fa2c4;
+  --dim: #64769a;
+  --cyan: #37e2d5;
+  --blue: #5b9dff;
+  --green: #4ade80;
+  --amber: #fbbf24;
+  --red: #ff6b7a;
+  --radius: 10px;
+  --font: "Segoe UI", "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", system-ui, sans-serif;
+  --mono: ui-monospace, "Cascadia Code", Consolas, "Sarasa Mono SC", monospace;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font-family: var(--font); font-size: 14px; line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  display: flex; flex-direction: column; min-height: 100vh;
+}
+button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--blue); }
+
+/* ---------- 顶栏 ---------- */
+.topbar {
+  position: sticky; top: 0; z-index: 30;
+  display: flex; align-items: center; gap: 14px;
+  padding: 10px 18px; background: rgba(10, 14, 22, .92); backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
+.brand b { font-size: 17px; letter-spacing: .04em; }
+.brand b i { color: var(--cyan); font-style: normal; }
+.brand small { color: var(--dim); font-size: 12px; }
+.spacer { flex: 1; }
+.chipstat {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px;
+  font-size: 12px; color: var(--muted); white-space: nowrap;
+}
+.chipstat.on { color: var(--amber); border-color: rgba(251, 191, 36, .45); background: rgba(251, 191, 36, .08); }
+.chipstat.ok { color: var(--green); border-color: rgba(74, 222, 128, .4); background: rgba(74, 222, 128, .07); }
+.chipstat.err { color: var(--red); border-color: rgba(255, 107, 122, .45); background: rgba(255, 107, 122, .08); }
+.btn {
+  border: 1px solid var(--line2); background: var(--panel2); color: var(--text);
+  padding: 7px 13px; border-radius: 8px; font-size: 13px; white-space: nowrap;
+  transition: background .15s, border-color .15s, opacity .15s;
+}
+.btn:hover:not(:disabled) { border-color: var(--blue); background: #1b2a45; }
+.btn:disabled { opacity: .38; cursor: not-allowed; }
+.btn.primary { background: var(--blue); border-color: var(--blue); color: #06122b; font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: #79b0ff; }
+.btn.ghost { background: transparent; }
+.btn.danger { color: var(--red); }
+.btn.sm { padding: 4px 9px; font-size: 12px; border-radius: 7px; }
+
+/* ---------- 来源栏 ---------- */
+.sourcebar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+  padding: 9px 18px; background: var(--bg2); border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.sourcebar .tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.sourcebar .tabs button { border: 0; background: transparent; padding: 5px 12px; color: var(--muted); }
+.sourcebar .tabs button.on { background: var(--panel2); color: var(--cyan); font-weight: 600; }
+.sourcebar label.inl { color: var(--dim); font-size: 12px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.in {
+  background: #0c1320; border: 1px solid var(--line); border-radius: 7px;
+  padding: 5px 9px; color: var(--text); outline: none; min-width: 0;
+}
+.in:focus { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(91, 157, 255, .18); }
+.sourcebar .in { height: 30px; }
+#fRepo { width: 190px; } #fBranch { width: 74px; } #fToken { width: 210px; }
+#fFile { min-width: 250px; max-width: 420px; height: 30px; background: #0c1320; border: 1px solid var(--line); border-radius: 7px; padding: 0 8px; }
+.filemeta { color: var(--muted); font-size: 12px; }
+.filemeta b { color: var(--text); font-weight: 600; }
+.filemeta .sep { color: var(--dim); margin: 0 6px; }
+
+/* 环境提示条 */
+.envnotice {
+  padding: 9px 18px; font-size: 13px; line-height: 1.65;
+  background: rgba(251, 191, 36, .1); border-bottom: 1px solid rgba(251, 191, 36, .38);
+  color: #ffe4a8;
+}
+.envnotice b { color: #ffd166; }
+.envnotice code { font-family: var(--mono); font-size: 12px; background: rgba(0, 0, 0, .3); border-radius: 4px; padding: 1px 5px; }
+
+/* ---------- 主区域 ---------- */
+.main { flex: 1; display: flex; align-items: flex-start; gap: 0; min-height: 0; }
+.sidebar {
+  position: sticky; top: 92px; align-self: flex-start;
+  width: 262px; flex: 0 0 262px; max-height: calc(100vh - 100px);
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px 10px 12px 18px;
+}
+.sidebar .search { position: relative; }
+.sidebar .search input { width: 100%; padding-left: 28px; height: 34px; }
+.sidebar .search::before {
+  content: ""; position: absolute; left: 9px; top: 10px; width: 12px; height: 12px;
+  border: 1.6px solid var(--dim); border-radius: 50%;
+}
+.sidebar .search::after {
+  content: ""; position: absolute; left: 19px; top: 21px; width: 6px; height: 1.6px; background: var(--dim); transform: rotate(45deg);
+}
+.sidebar .filterline { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--dim); }
+.sidebar .filterline label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none; }
+.navwrap { overflow-y: auto; padding-right: 6px; flex: 1; min-height: 0; }
+.navwrap::-webkit-scrollbar, .editor::-webkit-scrollbar, .card-body::-webkit-scrollbar { width: 9px; height: 9px; }
+.navwrap::-webkit-scrollbar-thumb, .editor::-webkit-scrollbar-thumb, .card-body::-webkit-scrollbar-thumb { background: #23314d; border-radius: 5px; }
+.nav-item {
+  display: flex; align-items: center; gap: 7px; padding: 6px 8px; border-radius: 7px;
+  color: var(--muted); text-decoration: none; font-size: 13px; line-height: 1.35;
+}
+.nav-item:hover { background: var(--panel); color: var(--text); }
+.nav-item .n { flex: 0 0 22px; color: var(--dim); font-variant-numeric: tabular-nums; font-size: 12px; }
+.nav-item .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-item .dot { width: 6px; height: 6px; border-radius: 50%; background: transparent; flex: 0 0 6px; }
+.nav-item.dirty { color: var(--text); }
+.nav-item.dirty .dot { background: var(--amber); }
+.nav-item.kind-other, .nav-item.kind-ui { font-size: 12px; }
+.nav-sep { height: 1px; background: var(--line); margin: 6px 4px; }
+
+.editor { flex: 1; min-width: 0; padding: 14px 20px 60px 14px; }
+
+.card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  margin-bottom: 14px; scroll-margin-top: 104px; overflow: hidden;
+}
+.card-head {
+  display: flex; align-items: center; gap: 10px; padding: 10px 14px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .025), transparent);
+  border-bottom: 1px solid var(--line); cursor: default;
+}
+.card-head .idx {
+  flex: 0 0 auto; min-width: 34px; text-align: center; font-size: 12px; font-weight: 700;
+  color: var(--cyan); border: 1px solid rgba(55, 226, 213, .35); border-radius: 7px; padding: 2px 6px;
+  background: rgba(55, 226, 213, .07); font-variant-numeric: tabular-nums;
+}
+.card-head .ttl { font-weight: 650; font-size: 14.5px; flex: 1; min-width: 0; }
+.card-head .ttl small { color: var(--dim); font-weight: 400; font-size: 12px; margin-left: 8px; }
+.card-head .meta { color: var(--dim); font-size: 12px; white-space: nowrap; }
+.card-head .meta b { color: var(--amber); }
+.card-head .foldbtn {
+  border: 1px solid var(--line); background: transparent; color: var(--muted);
+  width: 26px; height: 26px; border-radius: 7px; padding: 0; line-height: 1; font-size: 12px;
+}
+.card.collapsed .card-body { display: none; }
+.card.note-card .card-head { cursor: default; }
+.card-note { padding: 9px 14px 0; color: var(--dim); font-size: 12.5px; }
+.card-body { padding: 8px 14px 12px; }
+.card.kind-station .card-body { padding-top: 10px; }
+
+/* 字段 */
+.field { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 10px; padding: 6px 0; border-bottom: 1px dashed rgba(36, 49, 74, .55); }
+.field:last-child { border-bottom: 0; }
+.field > * { flex: 1 1 auto; min-width: 0; }
+.field > .chip, .field > .rv, .field > .fhint { flex: 0 0 auto; }
+.field > .fwrap { flex: 1 1 60%; }
+.fhead { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; flex: 0 0 100%; }
+.chip {
+  display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; line-height: 1.7;
+  background: rgba(143, 162, 196, .12); color: var(--muted); border: 1px solid rgba(143, 162, 196, .16);
+  white-space: nowrap;
+}
+.field.dirty .chip { background: rgba(251, 191, 36, .12); color: var(--amber); border-color: rgba(251, 191, 36, .35); }
+.fhint { font-size: 11.5px; color: var(--dim); }
+.rv { border: 0; background: transparent; color: var(--dim); font-size: 12px; padding: 0 2px; margin-left: auto; }
+.rv:hover { color: var(--amber); }
+.rv[hidden] { display: none; }
+
+.field .in { width: 100%; height: 32px; }
+.field textarea.in { height: auto; min-height: 32px; resize: vertical; line-height: 1.55; padding: 6px 9px; }
+.field input.in.big { font-size: 15.5px; font-weight: 600; height: 38px; }
+.field textarea.in.mono { font-family: var(--mono); font-size: 12px; }
+
+/* 紧凑行：标签在左、输入框在右 */
+.field.compact { flex-wrap: nowrap; align-items: center; gap: 10px; padding: 4px 0; }
+.field.compact.multi { align-items: flex-start; }
+.field.compact > .chip { flex: 0 0 auto; min-width: 58px; max-width: 96px; text-align: center; overflow: hidden; text-overflow: ellipsis; }
+.field.compact > .fwrap { flex: 1 1 auto; min-width: 0; }
+.field.compact > .rv { flex: 0 0 auto; }
+.field.compact .in { height: 30px; font-size: 13.5px; }
+.field.compact textarea.in { height: auto; }
+.field.compact.multi > .chip { margin-top: 4px; }
+.field.compact.multi > .rv { margin-top: 4px; }
+.card.note-card ~ .card .field.compact { padding: 3px 0; }
+
+/* 富文本 */
+.richwrap { position: relative; }
+.richtools { display: flex; gap: 4px; margin-bottom: 3px; opacity: .45; transition: opacity .15s; }
+.field:focus-within .richtools { opacity: 1; }
+.rt { border: 1px solid var(--line); background: var(--panel2); color: var(--muted); font-size: 11.5px; padding: 1px 7px; border-radius: 6px; }
+.rt:hover { border-color: var(--blue); color: var(--text); }
+.rich {
+  background: #0c1320; border: 1px solid var(--line); border-radius: 7px;
+  padding: 7px 10px; min-height: 36px; outline: none; font-size: 14px; line-height: 1.65;
+  white-space: pre-wrap; word-break: break-word;
+}
+.rich:focus { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(91, 157, 255, .18); }
+.rich:empty::before { content: "（空）"; color: var(--dim); }
+.rich em { font-style: normal; color: var(--cyan); font-weight: 700; }
+.rich b { color: #fff; font-weight: 700; }
+
+/* 空态 */
+.empty { max-width: 720px; margin: 60px auto; text-align: center; color: var(--muted); }
+.empty h2 { color: var(--text); font-weight: 650; font-size: 20px; margin-bottom: 8px; }
+.empty p { margin: 6px 0; }
+.empty .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 24px; text-align: left; }
+.empty .steps div { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; font-size: 13px; }
+.empty .steps b { color: var(--cyan); display: block; margin-bottom: 4px; }
+
+/* 底栏状态 */
+.statusbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
+  display: flex; align-items: center; gap: 14px; padding: 6px 18px;
+  background: rgba(10, 14, 22, .94); border-top: 1px solid var(--line);
+  font-size: 12px; color: var(--muted); backdrop-filter: blur(8px);
+}
+.statusbar .msg { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Toast */
+.toast {
+  position: fixed; left: 50%; bottom: 46px; transform: translate(-50%, 20px);
+  background: #1b2740; border: 1px solid var(--line2); color: var(--text);
+  padding: 9px 16px; border-radius: 10px; font-size: 13px; z-index: 60;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .5); opacity: 0; pointer-events: none;
+  transition: opacity .2s, transform .2s; max-width: 70vw;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.ok { border-color: rgba(74, 222, 128, .5); }
+.toast.err { border-color: rgba(255, 107, 122, .55); }
+
+/* Dialog */
+dialog {
+  border: 1px solid var(--line2); background: var(--panel); color: var(--text);
+  border-radius: 14px; padding: 0; max-width: 720px; width: calc(100vw - 40px);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .6);
+}
+dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); }
+.dlg-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.dlg-head h3 { margin: 0; font-size: 16px; flex: 1; }
+.dlg-body { padding: 14px 18px; max-height: 70vh; overflow: auto; font-size: 13.5px; }
+.dlg-body h4 { margin: 14px 0 6px; font-size: 13.5px; color: var(--cyan); }
+.dlg-body p { margin: 5px 0; color: var(--muted); }
+.dlg-body ol, .dlg-body ul { margin: 5px 0; padding-left: 20px; color: var(--muted); }
+.dlg-body code { font-family: var(--mono); font-size: 12px; background: #0c1320; border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; color: var(--text); }
+.dlg-body pre { background: #0c1320; border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; overflow: auto; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.dlg-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line); }
+.dlg-foot .left { flex: 1; color: var(--dim); font-size: 12px; }
+.commitmsg { width: 100%; height: 34px; margin-top: 4px; }
+.okbox { background: rgba(74, 222, 128, .08); border: 1px solid rgba(74, 222, 128, .35); border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 13px; }
+.okbox a { word-break: break-all; }
+.errbox { background: rgba(255, 107, 122, .08); border: 1px solid rgba(255, 107, 122, .4); border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 13px; color: #ffc7cd; word-break: break-word; }
+
+/* 登录相关 */
+.lnk { color: var(--blue); font-size: 12px; text-decoration: none; white-space: nowrap; cursor: pointer; }
+.lnk:hover { text-decoration: underline; }
+.btn.login { border-color: rgba(55, 226, 213, .55); color: var(--cyan); background: rgba(55, 226, 213, .1); font-weight: 600; }
+.btn.login:hover:not(:disabled) { background: rgba(55, 226, 213, .2); border-color: var(--cyan); }
+.who { color: var(--green); font-size: 12px; white-space: nowrap; }
+.lgcode {
+  font-family: var(--mono); font-size: 30px; font-weight: 700; letter-spacing: .2em;
+  text-align: center; padding: 14px 10px; margin: 12px 0 10px;
+  background: #0c1320; border: 1px dashed var(--line2); border-radius: 12px;
+  color: var(--cyan); user-select: all; -webkit-user-select: all;
+}
+.lgrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 10px; }
+.lgmsg { font-size: 12.5px; color: var(--amber); }
+.setup-row { display: flex; align-items: center; gap: 8px; margin: 9px 0; }
+.setup-row label { flex: 0 0 92px; color: var(--muted); font-size: 12.5px; }
+.setup-row input { flex: 1; height: 32px; }
+.bmurl { width: 100%; max-width: 100%; height: 32px; margin-top: 6px; font-family: var(--mono); font-size: 11.5px; }
+.dlg-body a { color: var(--blue); }
+
+@media (max-width: 980px) {
+  .sidebar { display: none; }
+  .editor { padding: 12px; }
+  .topbar { flex-wrap: wrap; }
+}
+
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <b>课件<i>文字</i>编辑器</b>
+    <small>改字 → 预览 → 一键提交 GitHub Pages</small>
+  </div>
+  <div class="spacer"></div>
+  <span class="chipstat" id="chipDirty">未修改</span>
+  <span class="chipstat" id="chipCheck" style="display:none"></span>
+  <button class="btn" id="btnValidate" title="检查改动后脚本能否正常解析">校验</button>
+  <button class="btn" id="btnPreview" disabled>预览</button>
+  <button class="btn" id="btnUndoAll" disabled>撤销全部</button>
+  <button class="btn" id="btnDownload" disabled>下载 HTML</button>
+  <button class="btn primary" id="btnCommit" disabled>提交到 GitHub</button>
+  <button class="btn ghost" id="btnHelp" title="使用说明">?</button>
+</header>
+
+<div class="sourcebar">
+  <div class="tabs" id="srcTabs">
+    <button data-src="gh" class="on">GitHub 仓库</button>
+    <button data-src="local">本地文件</button>
+  </div>
+
+  <span id="paneGh" style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px 10px">
+    <label class="inl">仓库 <input class="in" id="fRepo" value="Andrew-Pei/scitech-edu" spellcheck="false"></label>
+    <label class="inl">分支 <input class="in" id="fBranch" value="main" spellcheck="false"></label>
+    <label class="inl">Token <input class="in" id="fToken" type="password" placeholder="github_pat_… 或 ghp_…" spellcheck="false" autocomplete="off"></label>
+    <a class="lnk" id="lnkNewToken" target="_blank" rel="noopener" title="打开已预填好的 GitHub Token 创建页（名称、有效期、Contents 权限都已填好）" href="https://github.com/settings/personal-access-tokens/new">创建 Token ↗</a>
+    <label class="inl"><input type="checkbox" id="fRemember" checked> 记住</label>
+    <button class="btn" id="btnConnect">连接并列出课件</button>
+    <button class="btn login" id="btnLogin" style="display:none" title="在 GitHub 输入一次性代码授权，不用手输 Token">用 GitHub 登录</button>
+    <a class="lnk" id="lnkOauth" href="#" style="display:none" title="配置「用 GitHub 登录」（需要部署一个免费的小中转）">一键登录设置</a>
+    <button class="btn ghost sm" id="btnForget" style="display:none" title="忘记已保存在本浏览器里的登录凭据">退出</button>
+    <select id="fFile" title="选择要编辑的课件"><option value="">— 连接后选择课件 —</option></select>
+    <span class="filemeta" id="fileMeta"></span>
+    <span class="who" id="whoami" style="display:none"></span>
+  </span>
+
+  <span id="paneLocal" style="display:none;flex-wrap:wrap;align-items:center;gap:10px">
+    <input type="file" id="fLocal" accept=".html,.htm" style="color:var(--muted)">
+    <span class="filemeta" id="fileMetaLocal">选择本机上的课件 index.html（编辑后点「下载 HTML」保存）</span>
+  </span>
+</div>
+
+<div class="envnotice" id="envNotice" style="display:none">
+  <b>⚠ 当前是在内置预览面板中打开的：</b>预览服务的安全策略（CSP）禁止页面访问 <code>api.github.com</code>，所以「连接 GitHub / 提交」会失败。这里可以先用「本地文件」模式改字并下载；<b>要连接和提交 GitHub，请用 Chrome / Edge 直接打开本文件</b>（双击 <code>课件文字编辑器.html</code>，或把它拖进浏览器窗口）。
+</div>
+
+<main class="main">
+  <aside class="sidebar">
+    <div class="search"><input class="in" id="q" placeholder="搜索文字（跨全部页面）" spellcheck="false"></div>
+    <div class="filterline">
+      <label><input type="checkbox" id="onlyDirty"> 只看已修改</label>
+      <span id="qcount"></span>
+    </div>
+    <div class="navwrap" id="nav"></div>
+  </aside>
+  <section class="editor" id="editor">
+    <div class="empty" id="empty">
+      <h2>打开一份课件，开始改字</h2>
+      <p>支持本仓的「单文件互动课件」与「图文幻灯片」：标题、引导语、按钮 / 选项文字、答案、提示语都能改。</p>
+      <div class="steps">
+        <div><b>1 · 登录</b>点「用 GitHub 登录」，或粘贴一次 Token（可点「创建 Token ↗」一键预填）</div>
+        <div><b>2 · 改字</b>逐站修改，右侧输入框所见即所得，<u>未改的文字一字节不动</u></div>
+        <div><b>3 · 提交</b>先「校验」「预览」，再一键提交到 main，GitHub Pages 自动更新</div>
+      </div>
+      <p style="margin-top:18px;font-size:12.5px;color:var(--dim)">登录一次就会被浏览器记住，下次打开自动连上。第一次用？点右上角 <b>?</b> 看图文步骤。</p>
+    </div>
+  </section>
+</main>
+
+<div class="statusbar">
+  <span class="msg" id="statusMsg">就绪</span>
+  <span id="statusRight"></span>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- 提交对话框 -->
+<dialog id="dlgCommit">
+  <div class="dlg-head"><h3 id="cmTitle">提交到 GitHub</h3></div>
+  <div class="dlg-body" id="cmBody"></div>
+  <div class="dlg-foot" id="cmFoot">
+    <span class="left" id="cmLeft"></span>
+    <button class="btn" id="cmCancel">取消</button>
+    <button class="btn primary" id="cmGo">提交并部署</button>
+  </div>
+</dialog>
+
+<!-- 帮助 -->
+<dialog id="dlgHelp">
+  <div class="dlg-head"><h3>使用说明</h3><button class="btn sm ghost" id="helpClose">关闭</button></div>
+  <div class="dlg-body">
+    <h4>一、这个工具能改什么</h4>
+    <ul>
+      <li><b>每站的标题、目录标签、引导语、答案揭示</b>：逐项输入框修改；引导语支持「强调（青色）/ 加粗」两种格式。</li>
+      <li><b>交互区文字</b>：按钮、选项卡片、滑块标签、表格表头等（自动从页面控件里抽取每段文字）。</li>
+      <li><b>封面 / 结束页 / 浏览器标题 / 目录名称</b>。</li>
+      <li><b>其他脚本文案</b>（折叠在最后）：提示语、反馈语、练习题题干与选项等散落在脚本里的文字，可用搜索框定位。</li>
+    </ul>
+    <p>改字只替换对应片段，其余代码与数据原样保留；每次改动后会自动做一次脚本语法校验。</p>
+
+    <h4>二、登录 GitHub（凭据只需给一次，之后免输）</h4>
+    <ol>
+      <li><b>最省事：</b>点 Token 输入框旁的 <b>创建 Token ↗</b>，GitHub 会打开<b>已经预填好</b>的创建页（名称 courseware-editor、有效期 90 天、Contents 权限 Read and write）。</li>
+      <li>在表单的 <b>Repository access</b> 里选 <code>Only select repositories</code> → 勾选 <code>scitech-edu</code>（这一项 GitHub 不允许预填，需手动点一下）。</li>
+      <li>拉到最下面点 <code>Generate token</code>，复制 <code>github_pat_…</code> 开头的那串，粘贴到上方 Token 框 → 点「连接并列出课件」。</li>
+      <li>保持「记住」勾选：凭据只存在这台电脑的浏览器本地，下次打开本页会<b>自动连接、自动回到上次编辑的课件</b>，不用再粘贴。</li>
+    </ol>
+    <p>也可以手动创建：头像 → <code>Settings</code> → <code>Developer settings</code> → <code>Personal access tokens</code> → <code>Fine-grained tokens</code>，只给 Contents = Read and write、只选 scitech-edu。Token 只保存在你的浏览器里，不会发往任何第三方。想退出登录，点顶部「退出」即可。</p>
+
+    <h4>三、编辑与提交</h4>
+    <ol>
+      <li>选择课件（如 <code>drone/index.html</code>）→ 自动解析出所有可编辑文字。</li>
+      <li>改完后点「校验」看语法是否通过，点「预览」在新标签打开改动后的整份课件看效果。</li>
+      <li>点「提交到 GitHub」→ 写提交说明 → 提交。文件直接更新到 <code>main</code> 分支，GitHub Pages 约 1 分钟后自动生效，对话框里会给出线上地址。</li>
+    </ol>
+
+    <h4>四、注意</h4>
+    <ul>
+      <li>「目录标签」含「第 N 站 · …」时请保留「第 N 站」前缀（机制课件会用它给页面编号）。</li>
+      <li>不建议改动带 <code>${…}</code> 的动态片段（不在可编辑列表中）。</li>
+      <li>改动未提交前刷新页面会提示恢复草稿；「撤销全部」放弃所有改动。</li>
+      <li>如果浏览器直接双击打开 file:// 页面时连不上 GitHub（少数浏览器限制），可用任意本地静态服务器打开，例如在本目录执行 <code>python -m http.server</code> 后访问 <code>http://localhost:8000/</code>。</li>
+    </ul>
+
+    <h4>五、不想输 Token？</h4>
+    <p><b>1 · 记住登录（默认）</b>：勾着「记住」时凭据存在浏览器本地，下次打开本页自动连接并回到上次的课件，正常使用完全不用再管 Token。</p>
+    <p><b>2 · 免输入书签</b>：把凭据放进网址的 <code>#</code> 片段（片段不会发给服务器）。点下面按钮生成一条书签链接，存到浏览器书签栏；以后点这个书签，打开就是已登录状态。⚠ 这条链接等同于你的 Token，别发给别人，也别在公用电脑的书签里保存。</p>
+    <p><button class="btn sm" id="btnBookmark">生成免输入书签链接</button> <input class="in bmurl" id="bmUrl" readonly placeholder="点左侧按钮生成，再按 Ctrl+C 复制"></p>
+    <p><b>3 · 用 GitHub 登录（可选，完全不用碰 Token）</b>：GitHub 的登录接口不允许网页直接跨域调用，所以需要你自己部署一个极小的登录中转（Cloudflare Worker，免费版即可，不保存任何凭据）。点顶部「一键登录设置」填入中转地址和 OAuth App 的 Client ID，之后就会出现「用 GitHub 登录」按钮：点击 → 在 GitHub 页面输入一次性代码 → 自动登录。中转代码与部署步骤见 <a href="https://github.com/Andrew-Pei/scitech-editor/blob/main/relay/README.md" target="_blank" rel="noopener">relay/README.md</a>。</p>
+  </div>
+</dialog>
+
+<!-- 一键登录（设备码流程） -->
+<dialog id="dlgLogin" style="max-width:540px">
+  <div class="dlg-head"><h3>用 GitHub 登录</h3></div>
+  <div class="dlg-body">
+    <p>已向 GitHub 申请到一次性代码。请点「打开 GitHub 授权页」→ 登录后输入下面这串代码 → 点 <b>Authorize</b>。本页会自动完成登录，不用刷新。</p>
+    <div class="lgcode" id="lgCode">----</div>
+    <div class="lgrow">
+      <button class="btn sm" id="lgCopy">复制代码</button>
+      <a class="btn sm primary" id="lgOpen" target="_blank" rel="noopener" href="https://github.com/login/device">打开 GitHub 授权页 ↗</a>
+      <span class="lgmsg" id="lgMsg"></span>
+    </div>
+    <p style="font-size:12px;color:var(--dim)">本次授权只申请 <code>public_repo</code>（读写你的公开仓库）。授权得到的凭据只保存在本浏览器里，可随时在 GitHub → Settings → Applications 撤销。</p>
+  </div>
+  <div class="dlg-foot"><span class="left" id="lgLeft"></span><button class="btn" id="lgCancel">取消</button></div>
+</dialog>
+
+<!-- 一键登录设置 -->
+<dialog id="dlgOauth">
+  <div class="dlg-head"><h3>一键登录设置（可选，免 Token）</h3><button class="btn sm ghost" id="oaClose">关闭</button></div>
+  <div class="dlg-body">
+    <p>GitHub 的登录接口不允许网页直接跨域调用。要实现「点一下就登录」，需要一个极小的<b>登录中转</b>替你转发两个请求（中转不存储任何凭据）。只需配置一次：</p>
+    <ol>
+      <li><b>建一个 OAuth App</b>：GitHub 头像 → <code>Settings</code> → <code>Developer settings</code> → <code>OAuth Apps</code> → <code>New OAuth App</code>。Application name 随意；Homepage URL 填 <code>https://andrew-pei.github.io/scitech-editor/</code>；Authorization callback URL 随便填一个网址（设备码流程不会用到它）；<b>勾选 Enable Device Flow</b> → Register application → 复制 <code>Client ID</code>。</li>
+      <li><b>部署中转</b>：把 <code>relay/cloudflare-worker.js</code> 部署到 Cloudflare Workers（免费版即可），默认只允许 <code>https://andrew-pei.github.io</code> 这个来源调用。详细步骤见 <code>relay/README.md</code>（就在编辑器仓库里）。</li>
+      <li>把下面两项填进来点保存，顶部就会出现「用 GitHub 登录」按钮。</li>
+    </ol>
+    <div class="setup-row"><label for="oaRelay">中转地址</label><input class="in" id="oaRelay" placeholder="https://scitech-editor-oauth.你的子域.workers.dev" spellcheck="false"></div>
+    <div class="setup-row"><label for="oaClient">Client ID</label><input class="in" id="oaClient" placeholder="Ov23li…" spellcheck="false"></div>
+    <div id="oaMsg" class="lgmsg"></div>
+  </div>
+  <div class="dlg-foot">
+    <span class="left">这两项只保存在本浏览器里</span>
+    <button class="btn" id="oaClear">清除设置</button>
+    <button class="btn primary" id="oaSave">保存</button>
+  </div>
+</dialog>
+
+<script>
+/*
+ * 课件文字编辑器 · 核心（解析 / 回写 / 校验）
+ * 浏览器与 Node 通用：window.CWCore 或 module.exports
+ *
+ * 设计原则：只替换被修改的文字片段，其余字节原样保留（不整文件重排、不 eval 课件脚本）。
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.CWCore = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var CJK_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+  var HOLE = '\u0000';
+  var VOID_TAGS = {
+    br: 1, img: 1, input: 1, meta: 1, link: 1, hr: 1, source: 1, area: 1, base: 1,
+    col: 1, embed: 1, param: 1, track: 1, wbr: 1
+  };
+  var REGEX_KEYWORDS = {
+    return: 1, typeof: 1, instanceof: 1, in: 1, of: 1, new: 1, delete: 1, void: 1,
+    throw: 1, case: 1, do: 1, else: 1, yield: 1, await: 1
+  };
+  var ENTITY_MAP = {
+    amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0',
+    times: '\u00d7', divide: '\u00f7', middot: '\u00b7', rarr: '\u2192', larr: '\u2190',
+    uarr: '\u2191', darr: '\u2193', harr: '\u2194', hellip: '\u2026', mdash: '\u2014',
+    ndash: '\u2013', ldquo: '\u201c', rdquo: '\u201d', lsquo: '\u2018', rsquo: '\u2019',
+    copy: '\u00a9', reg: '\u00ae', deg: '\u00b0', sup2: '\u00b2', sup3: '\u00b3',
+    frac12: '\u00bd', plusmn: '\u00b1', ne: '\u2260', le: '\u2264', ge: '\u2265',
+    asymp: '\u2248', infin: '\u221e', radic: '\u221a', alpha: '\u03b1', beta: '\u03b2',
+    gamma: '\u03b3', delta: '\u03b4', Delta: '\u0394', pi: '\u03c0', sigma: '\u03c3',
+    omega: '\u03c9', Omega: '\u03a9', mu: '\u03bc', check: '\u2713', cross: '\u2717'
+  };
+
+  /* ============================== 基础工具 ============================== */
+
+  function isWs(c) {
+    return c === 32 || c === 9 || c === 10 || c === 13 || c === 11 || c === 12 || c === 0xa0 || c === 0xfeff;
+  }
+  function isIdStartCode(c) {
+    return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36 || c > 127;
+  }
+  function isIdPartCode(c) {
+    return isIdStartCode(c) || (c >= 48 && c <= 57);
+  }
+  function isDigitCode(c) { return c >= 48 && c <= 57; }
+
+  var RE_NUM = /(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d+)?)/y;
+
+  /* ============================== JS 词法扫描 ============================== */
+
+  /**
+   * 轻量 JS 词法器：只求“边界正确”，不构建 AST。
+   * token: {type, start, end, value}   type: ident | num | str | tmpl | regex | punct | comment
+   * start/end 为 src 内的偏移（外加 offset）。
+   */
+  function tokenize(src, offset) {
+    offset = offset || 0;
+    var toks = [];
+    var i = 0, n = src.length, prev = 'op';
+    while (i < n) {
+      var c = src.charCodeAt(i);
+      if (isWs(c)) { i++; continue; }
+      // 注释
+      if (c === 47) { // '/'
+        var c1 = src.charCodeAt(i + 1);
+        if (c1 === 47) {
+          var nl = src.indexOf('\n', i + 2); if (nl < 0) nl = n;
+          i = nl; continue;
+        }
+        if (c1 === 42) {
+          var ce = src.indexOf('*/', i + 2); if (ce < 0) ce = n; else ce += 2;
+          i = ce; continue;
+        }
+        if (prev === 'op') {
+          // 尝试正则字面量
+          var j = i + 1, inClass = false, closed = false, ok = true;
+          while (j < n) {
+            var rc = src.charCodeAt(j);
+            if (rc === 92) { j += 2; continue; }
+            if (rc === 10) { ok = false; break; }
+            if (rc === 91) inClass = true;
+            else if (rc === 93) inClass = false;
+            else if (rc === 47 && !inClass) { j++; closed = true; break; }
+            j++;
+          }
+          if (ok && closed) {
+            // 吃掉 flags
+            while (j < n && isIdPartCode(src.charCodeAt(j))) j++;
+            toks.push({ type: 'regex', start: offset + i, end: offset + j });
+            prev = 'value'; i = j; continue;
+          }
+        }
+        toks.push({ type: 'punct', start: offset + i, end: offset + i + 1, value: '/' });
+        prev = 'op'; i++; continue;
+      }
+      // 字符串
+      if (c === 39 || c === 34) {
+        var q = c, k = i + 1;
+        while (k < n) {
+          var sc = src.charCodeAt(k);
+          if (sc === 92) { k += 2; continue; }
+          if (sc === q) { k++; break; }
+          if (sc === 10) break; // 未闭合（容错）
+          k++;
+        }
+        toks.push({ type: 'str', start: offset + i, end: offset + k });
+        prev = 'value'; i = k; continue;
+      }
+      // 模板字符串（整体作为一个 token，${} 内部跳过）
+      if (c === 96) {
+        var t = i + 1;
+        while (t < n) {
+          var tc = src.charCodeAt(t);
+          if (tc === 92) { t += 2; continue; }
+          if (tc === 36 && src.charCodeAt(t + 1) === 123) {
+            t += 2; var d = 1;
+            while (t < n && d > 0) {
+              var hc = src.charCodeAt(t);
+              if (hc === 39 || hc === 34 || hc === 96) {
+                var hq = hc; t++;
+                while (t < n) {
+                  var pc = src.charCodeAt(t);
+                  if (pc === 92) { t += 2; continue; }
+                  if (pc === hq) { t++; break; }
+                  t++;
+                }
+                continue;
+              }
+              if (hc === 123) d++;
+              else if (hc === 125) d--;
+              t++;
+            }
+            continue;
+          }
+          if (tc === 96) { t++; break; }
+          t++;
+        }
+        toks.push({ type: 'tmpl', start: offset + i, end: offset + t });
+        prev = 'value'; i = t; continue;
+      }
+      // 标识符
+      if (isIdStartCode(c)) {
+        var w = i + 1;
+        while (w < n && isIdPartCode(src.charCodeAt(w))) w++;
+        var word = src.slice(i, w);
+        toks.push({ type: 'ident', start: offset + i, end: offset + w, value: word });
+        prev = REGEX_KEYWORDS[word] ? 'op' : 'value';
+        i = w; continue;
+      }
+      // 数字
+      if (isDigitCode(c) || (c === 46 && isDigitCode(src.charCodeAt(i + 1)))) {
+        RE_NUM.lastIndex = i;
+        var m = RE_NUM.exec(src);
+        var len = (m && m[0].length) ? m[0].length : 1;
+        toks.push({ type: 'num', start: offset + i, end: offset + i + len });
+        prev = 'value'; i += len; continue;
+      }
+      // 箭头 =>
+      if (c === 61 && src.charCodeAt(i + 1) === 62) {
+        toks.push({ type: 'punct', start: offset + i, end: offset + i + 2, value: '=>' });
+        prev = 'op'; i += 2; continue;
+      }
+      toks.push({ type: 'punct', start: offset + i, end: offset + i + 1, value: src[i] });
+      prev = (c === 41 || c === 93) ? 'value' : 'op';
+      i++;
+    }
+    return toks;
+  }
+
+  /** 括号配对：返回 Int32Array，open→close、close→open */
+  function matchPairs(toks) {
+    var mp = new Int32Array(toks.length).fill(-1);
+    var stack = [];
+    for (var k = 0; k < toks.length; k++) {
+      var t = toks[k];
+      if (t.type !== 'punct') continue;
+      var v = t.value;
+      if (v === '(' || v === '[' || v === '{') stack.push(k);
+      else if (v === ')' || v === ']' || v === '}') {
+        var open = stack.pop();
+        if (open !== undefined) { mp[open] = k; mp[k] = open; }
+      }
+    }
+    return mp;
+  }
+
+  /* ============================== JS 字符串字面量解码 ============================== */
+
+  /**
+   * 把 str/tmpl token 的解码内容还原出来，并给出“解码位置 → 源码绝对位置”的边界映射。
+   * 模板字面量里的 ${...} 以一个占位符 \u0000 表示（不可编辑）。
+   * 返回 {text, bnd, quote, isTmpl}；bnd.length === text.length + 1
+   */
+  function decodeLiteral(src, tok) {
+    var isTmpl = tok.type === 'tmpl';
+    var q = src[tok.start];
+    var cs = tok.start + 1, ce = tok.end - 1;
+    if (ce < cs) ce = cs;
+    var out = '', bnd = [cs], p = cs;
+    while (p < ce) {
+      var c = src[p];
+      if (c === '\\') {
+        var nx = src[p + 1];
+        if (nx === undefined) { out += '\\'; p += 1; bnd.push(p); continue; }
+        if (nx === 'n') { out += '\n'; p += 2; }
+        else if (nx === 't') { out += '\t'; p += 2; }
+        else if (nx === 'r') { out += '\r'; p += 2; }
+        else if (nx === 'b') { out += '\b'; p += 2; }
+        else if (nx === 'f') { out += '\f'; p += 2; }
+        else if (nx === 'v') { out += '\v'; p += 2; }
+        else if (nx === '0') { out += '\0'; p += 2; }
+        else if (nx === 'x') {
+          var hx = parseInt(src.substr(p + 2, 2), 16);
+          out += isNaN(hx) ? 'x' : String.fromCharCode(hx); p += 4;
+        }
+        else if (nx === 'u') {
+          if (src[p + 2] === '{') {
+            var endB = src.indexOf('}', p + 3);
+            if (endB < 0) endB = p + 3;
+            var cp = parseInt(src.slice(p + 3, endB), 16);
+            out += isNaN(cp) ? '' : String.fromCodePoint(cp);
+            p = endB + 1;
+          } else {
+            var hu = parseInt(src.substr(p + 2, 4), 16);
+            out += isNaN(hu) ? 'u' : String.fromCharCode(hu); p += 6;
+          }
+        }
+        else if (nx === '\n') { p += 2; continue; }
+        else if (nx === '\r') { p += (src[p + 2] === '\n' ? 3 : 2); continue; }
+        else { out += nx; p += 2; }
+        bnd.push(p);
+        continue;
+      }
+      if (isTmpl && c === '$' && src[p + 1] === '{') {
+        var d = 1, j = p + 2;
+        while (j < ce && d > 0) {
+          var cc = src[j];
+          if (cc === '\'' || cc === '"' || cc === '`') {
+            var qq = cc; j++;
+            while (j < ce) {
+              if (src[j] === '\\') j += 2;
+              else if (src[j] === qq) { j++; break; }
+              else j++;
+            }
+            continue;
+          }
+          if (cc === '{') d++;
+          else if (cc === '}') d--;
+          j++;
+        }
+        out += HOLE; bnd.push(j); p = j;
+        continue;
+      }
+      out += c; p++; bnd.push(p);
+    }
+    return { text: out, bnd: bnd, quote: q, isTmpl: isTmpl };
+  }
+
+  /* ============================== 编码 ============================== */
+
+  function escapeHtmlText(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function escapeAttr(s) {
+    return escapeHtmlText(s).replace(/"/g, '&quot;');
+  }
+  function escapeForJs(s, quote) {
+    s = String(s);
+    if (quote === '`') {
+      s = s.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${');
+      // 模板里换行本来合法，但统一转义更稳
+      s = s.replace(/\r/g, '\\r');
+    } else {
+      s = s.replace(/\\/g, '\\\\');
+      s = s.replace(quote === '"' ? /"/g : /'/g, '\\' + quote);
+      s = s.replace(/\n/g, '\\n').replace(/\r/g, '\\r');
+    }
+    s = s.replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+    // 防止老师输入脚本结束标签（"<" + "/script"）提前闭合页面的 script 标签
+    s = s.replace(/<\/script/gi, '\\x3C/script');
+    return s;
+  }
+
+  function decodeEntities(s) {
+    if (s.indexOf('&') < 0) return s;
+    return s.replace(/&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/g, function (all, body) {
+      if (body[0] === '#') {
+        var cp = body[1] === 'x' || body[1] === 'X' ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
+        if (isNaN(cp)) return all;
+        try { return String.fromCodePoint(cp); } catch (e) { return all; }
+      }
+      return ENTITY_MAP.hasOwnProperty(body) ? ENTITY_MAP[body] : all;
+    });
+  }
+
+  /* ============================== HTML 片段扫描 ============================== */
+
+  function parseTagAt(src, i) {
+    // src[i] === '<'
+    var n = src.length, j = i + 1;
+    if (src.substr(i, 4) === '<!--') {
+      var ce = src.indexOf('-->', i + 4); if (ce < 0) ce = n - 3;
+      return { type: 'comment', i: i, j: ce + 3 };
+    }
+    if (src[j] === '!' || src[j] === '?') {
+      var ge = src.indexOf('>', j); if (ge < 0) ge = n - 1;
+      return { type: 'other', i: i, j: ge + 1 };
+    }
+    var closing = false;
+    if (src[j] === '/') { closing = true; j++; }
+    var ns = j;
+    while (j < n && /[a-zA-Z0-9:_-]/.test(src[j])) j++;
+    if (j === ns) return null; // 不是标签
+    var name = src.slice(ns, j).toLowerCase();
+    var attrs = {};
+    var attrList = [];
+    var selfClose = false;
+    while (j < n) {
+      while (j < n && isWs(src.charCodeAt(j))) j++;
+      if (j >= n) break;
+      var ch = src[j];
+      if (ch === '>') { j++; break; }
+      if (ch === '/' && src[j + 1] === '>') { selfClose = true; j += 2; break; }
+      var as = j;
+      while (j < n && !isWs(src.charCodeAt(j)) && src[j] !== '=' && src[j] !== '>' && src[j] !== '/') j++;
+      var aname = src.slice(as, j).toLowerCase();
+      if (j === as) { j++; continue; }
+      while (j < n && isWs(src.charCodeAt(j))) j++;
+      var aval = '', vs = -1, ve = -1;
+      if (src[j] === '=') {
+        j++;
+        while (j < n && isWs(src.charCodeAt(j))) j++;
+        if (src[j] === '"' || src[j] === "'") {
+          var q = src[j]; j++; vs = j;
+          var qe = src.indexOf(q, j);
+          if (qe < 0) qe = n;
+          aval = src.slice(vs, qe); ve = qe; j = qe + 1;
+        } else {
+          vs = j;
+          while (j < n && !isWs(src.charCodeAt(j)) && src[j] !== '>') j++;
+          ve = j; aval = src.slice(vs, ve);
+        }
+      }
+      if (aname) {
+        attrs[aname] = aval;
+        attrList.push({ name: aname, value: aval, vStart: vs, vEnd: ve });
+      }
+    }
+    return { type: closing ? 'close' : 'open', name: name, attrs: attrs, attrList: attrList, selfClose: selfClose, i: i, j: j };
+  }
+
+  /**
+   * 扫描 src[from, to) 里的 HTML 事件序列。
+   * 跳过 script/style 内部（整段跳过）。
+   * text 事件在遇到 \u0000（模板占位）时切开，不含占位符。
+   */
+  function scanFragment(src, from, to) {
+    var events = [];
+    var i = from;
+    while (i < to) {
+      if (src[i] === '<') {
+        var tag = parseTagAt(src, i);
+        if (tag) {
+          if (tag.j > to) { tag.j = to; }
+          if (tag.type === 'open' && (tag.name === 'script' || tag.name === 'style') && !tag.selfClose) {
+            // 整段跳过
+            var re = new RegExp('</' + tag.name + '\\s*>', 'i');
+            var rest = src.slice(tag.j, to);
+            var mm = re.exec(rest);
+            i = mm ? tag.j + mm.index + mm[0].length : to;
+            continue;
+          }
+          if (tag.type === 'comment' || tag.type === 'other') { i = tag.j; continue; }
+          events.push(tag);
+          i = tag.j;
+          continue;
+        }
+      }
+      // 文本
+      var ts = i;
+      while (i < to && src[i] !== '<' && src[i] !== HOLE) i++;
+      if (i > ts) {
+        var run = src.slice(ts, i);
+        if (/\S/.test(run)) events.push({ type: 'text', i: ts, j: i, raw: run, value: decodeEntities(run) });
+      } else if (src[i] === HOLE) {
+        i++;
+      } else {
+        i++; // 落单的 '<'（不是合法标签）
+      }
+    }
+    return events;
+  }
+
+  /** 由祖先栈推导一个短标签，用于界面上的上下文提示 */
+  function ctxLabelOf(stack) {
+    var inline = { b: 1, em: 1, i: 1, strong: 1, span: 1, small: 1, sup: 1, sub: 1, font: 1 };
+    for (var k = stack.length - 1; k >= 0; k--) {
+      var s = stack[k];
+      var cls = (s.cls || '');
+      if (s.tag === 'button') return '按钮';
+      if (s.tag === 'label') return '选项';
+      if (s.tag === 'option') return '选项';
+      if (s.tag === 'td' || s.tag === 'th') return '表格';
+      if (s.tag === 'pre') return '说明框';
+      if (s.tag === 'optgroup') return '选项组';
+      if (s.tag === 'h1' || s.tag === 'h2' || s.tag === 'h3' || s.tag === 'h4') return '标题';
+      if (s.tag === 'title') return '页面标题';
+      if (cls.indexOf('eyebrow') >= 0) return '眉标';
+      if (/(^|\s)big(\s|$)/.test(cls)) return '大字';
+      if (/(^|\s)cn(\s|$)/.test(cls)) return '说明';
+      if (/(^|\s)sub(\s|$)/.test(cls)) return '副标题';
+      if (cls.indexOf('cover-hint') >= 0 || /(^|\s)hud(\s|$)/.test(cls)) return '界面';
+      if (cls.indexOf('opt') >= 0) return '选项';
+      if (cls.indexOf('part') >= 0) return '卡片';
+      if (cls.indexOf('sline') >= 0 || cls.indexOf('sval') >= 0 || cls.indexOf('shead') >= 0) return '滑块标签';
+      if (cls.indexOf('lab-note') >= 0) return '提示框';
+      if (cls.indexOf('factor') >= 0) return '选项';
+      if (cls.indexOf('qz') >= 0) return '练习题';
+      if (cls.indexOf('toc') >= 0) return '目录';
+      if (s.tag === 'p') return '正文';
+      if (!inline[s.tag]) return s.tag;
+    }
+    return '文字';
+  }
+
+  /* ============================== 主解析 ============================== */
+
+  function parseCourseware(doc) {
+    var groups = [];
+    var slots = [];
+    var groupSeq = 0;
+    var slotSeq = 0;
+    function addGroup(g) {
+      g.id = 'g' + (groupSeq++);
+      if (!g.slots) g.slots = [];
+      groups.push(g);
+      return g;
+    }
+    function addSlot(g, slot) {
+      slot.id = 's' + (slotSeq++);
+      slot.groupId = g.id;
+      g.slots.push(slot);
+      slots.push(slot);
+      return slot;
+    }
+
+    /* ---------- A. 静态 DOM 文字（全文扫描，跳过 script/style） ---------- */
+    var divDepth = 0;
+    (function extractStatic() {
+      var events = scanFragment(doc, 0, doc.length);
+      var stack = [];
+      var curSection = null;
+      var uiGroup = null, headGroup = null, miscGroup = null;
+      var sectionStack = [];
+      var uiIds = { overlay: 1, blackout: 1 };
+      var uiCls = { 'ov-head': 1, 'ov-foot': 1, ctrls: 1, pnav: 1, pager: 1, progress: 1, toc: 1, 'cover-hint': 1, hud: 1 };
+      function inUI() {
+        for (var k = 0; k < stack.length; k++) {
+          var s = stack[k];
+          if (s.id && uiIds[s.id]) return true;
+          if (s.cls) {
+            var parts = s.cls.split(/\s+/);
+            for (var p = 0; p < parts.length; p++) if (uiCls[parts[p]]) return true;
+          }
+        }
+        return false;
+      }
+      for (var k = 0; k < events.length; k++) {
+        var ev = events[k];
+        if (ev.type === 'open') {
+          var info = { tag: ev.name, cls: ev.attrs['class'] || '', id: ev.attrs['id'] || '' };
+          if (ev.name === 'section') {
+            var gname = ev.attrs['data-nav'] || '';
+            var isCover = /(^|\s)cover(\s|$)/.test(info.cls);
+            var g = addGroup({
+              kind: 'section',
+              title: gname || (isCover ? '封面' : (/end/.test(info.cls) ? '结束页' : '幻灯片 ' + (sectionStack.length + 1))),
+              slots: []
+            });
+            // data-nav 本身就是目录里显示的文字
+            if (ev.attrs['data-nav'] !== undefined) {
+              for (var a = 0; a < ev.attrList.length; a++) {
+                var at = ev.attrList[a];
+                if (at.name === 'data-nav' && at.vStart >= 0) {
+                  addSlot(g, {
+                    kind: 'attr', js: false, quote: null, label: '目录名称', ctx: 'data-nav',
+                    rawStart: at.vStart, rawEnd: at.vEnd, value: decodeEntities(at.value)
+                  });
+                }
+              }
+            }
+            sectionStack.push(g);
+            curSection = g;
+          }
+          if (ev.name === 'title') {
+            if (!headGroup) headGroup = addGroup({ kind: 'head', title: '页面标题（浏览器标签）', slots: [] });
+          }
+          if (!VOID_TAGS[ev.name] && !ev.selfClose) stack.push(info);
+          continue;
+        }
+        if (ev.type === 'close') {
+          // 弹出到匹配的标签
+          for (var s = stack.length - 1; s >= 0; s--) {
+            if (stack[s].tag === ev.name) { stack.length = s; break; }
+          }
+          if (ev.name === 'section') {
+            sectionStack.pop();
+            curSection = sectionStack.length ? sectionStack[sectionStack.length - 1] : null;
+          }
+          continue;
+        }
+        if (ev.type === 'text') {
+          var val = ev.value;
+          if (!/\S/.test(val)) continue;
+          var ancestor = stack[stack.length - 1];
+          var tag = ancestor ? ancestor.tag : 'text';
+          var cls = ancestor ? ancestor.cls : '';
+          var ctx = ctxLabelOf(stack);
+          var target;
+          if (inUI()) {
+            if (!uiGroup) uiGroup = addGroup({ kind: 'ui', title: '界面固定文字（一般不用改）', slots: [], collapsed: true });
+            target = uiGroup; ctx = '界面';
+          } else if (headGroup && stack.some(function (s) { return s.tag === 'title'; })) {
+            target = headGroup; ctx = '页面标题';
+          } else if (curSection) {
+            target = curSection;
+          } else {
+            if (!miscGroup) miscGroup = addGroup({ kind: 'misc', title: '其他页面文字', slots: [] });
+            target = miscGroup;
+          }
+          addSlot(target, {
+            kind: 'htmltext', js: false, quote: null, label: ctx, ctx: ctx,
+            rawStart: ev.i, rawEnd: ev.j, value: val.slice(), extra: { tag: tag, cls: cls }
+          });
+        }
+      }
+    })();
+
+    /* ---------- B. 主脚本（含 steps/ctrls 的内联 <script>） ---------- */
+    var scripts = [];
+    var reScript = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi, mm;
+    while ((mm = reScript.exec(doc))) {
+      if (/\bsrc\s*=/i.test(mm[1])) continue;
+      var bodyStart = mm.index + mm[0].indexOf('>') + 1;
+      scripts.push({ bodyStart: bodyStart, bodyEnd: bodyStart + mm[2].length, body: mm[2] });
+    }
+    // 有的课件把 three.js 内联在最前面：优先选含课件数据（ctrls / steps）的那个脚本
+    var appScripts = scripts.filter(function (s) { return /\bctrls\s*[:\[]/.test(s.body) || /\bsteps\s*=\s*\[/.test(s.body); });
+    var pool = appScripts.length ? appScripts : scripts;
+    pool.sort(function (a, b) { return b.body.length - a.body.length; });
+    var main = pool[0];
+    var meta = { engine: 'static', stationCount: 0, slots: slots.length };
+    if (!main || main.body.length < 50) {
+      finishGroups();
+      meta.total = slots.length;
+      return { engine: 'static', groups: groups, slots: slots, meta: meta };
+    }
+
+    var scriptText = doc.slice(main.bodyStart, main.bodyEnd);
+    var toks = tokenize(scriptText, main.bodyStart);
+    var mp = matchPairs(toks);
+    var srcMap = doc.slice(main.bodyStart, main.bodyEnd);
+    // 便捷：绝对位置 → 该处文本
+    function absVal(tok) { return doc.slice(tok.start, tok.end); }
+
+    // 用于“其他文案”的上下文：最近的 function/const 定义
+    var defPos = [];
+    (function () {
+      var re = /\bfunction\s+([A-Za-z_$][\w$]*)|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/g, m;
+      while ((m = re.exec(scriptText))) {
+        defPos.push({ pos: main.bodyStart + m.index, name: m[1] || m[2] });
+      }
+    })();
+    function ctxOf(absPos) {
+      var lo = 0, hi = defPos.length - 1, ans = null;
+      while (lo <= hi) {
+        var mid = (lo + hi) >> 1;
+        if (defPos[mid].pos <= absPos) { ans = defPos[mid]; lo = mid + 1; } else hi = mid - 1;
+      }
+      return ans ? ans.name : '脚本';
+    }
+
+    /* ---------- 收集对象字面量及其直接属性 ---------- */
+    var objs = [];
+    (function collectObjects() {
+      var stack = [];
+      for (var k = 0; k < toks.length; k++) {
+        var t = toks[k];
+        if (t.type === 'punct') {
+          if (t.value === '{') {
+            var o = { openIdx: k, closeIdx: -1, props: [] };
+            objs.push(o); stack.push(o); continue;
+          }
+          if (t.value === '}') {
+            var oo = stack.pop();
+            if (oo) oo.closeIdx = k;
+            continue;
+          }
+          if (t.value === ':' && stack.length) {
+            var prev = toks[k - 1], prev2 = toks[k - 2];
+            if (prev && prev2 && (prev.type === 'ident' || prev.type === 'str') &&
+                prev2.type === 'punct' && (prev2.value === '{' || prev2.value === ',') &&
+                (prev2.value !== '{' || stack[stack.length - 1].openIdx === k - 2)) {
+              var nm = prev.type === 'str' ? prev.value : prev.value;
+              stack[stack.length - 1].props.push({ name: nm, keyIdx: k - 1, startIdx: k + 1, method: false });
+            }
+            continue;
+          }
+          continue;
+        }
+        if (t.type === 'ident' && stack.length) {
+          // 对象方法简写：reset(){} / draw(){}（前一 token 是 '{' 或 ','，且 ) 后紧跟 {）
+          var nxt = toks[k + 1], p2 = toks[k - 2];
+          if (nxt && nxt.type === 'punct' && nxt.value === '(' && p2 && p2.type === 'punct' && (p2.value === '{' || p2.value === ',') && (p2.value !== '{' || stack[stack.length - 1].openIdx === k - 2)) {
+            var pc0 = mp[k + 1];
+            if (pc0 > 0 && toks[pc0 + 1] && toks[pc0 + 1].type === 'punct' && toks[pc0 + 1].value === '{') {
+              stack[stack.length - 1].props.push({ name: t.value, keyIdx: k, startIdx: k, method: true });
+            }
+          }
+        }
+      }
+      objs.forEach(function (o) {
+        var ps = o.props;
+        for (var i = 0; i < ps.length; i++) {
+          var endIdx;
+          if (i + 1 < ps.length) endIdx = ps[i + 1].keyIdx - 2;
+          else endIdx = o.closeIdx - 1;
+          if (endIdx >= 0 && toks[endIdx] && toks[endIdx].type === 'punct' && toks[endIdx].value === ',') endIdx--;
+          ps[i].endIdx = endIdx;
+        }
+      });
+    })();
+
+    // 函数定义表（用于 ctrls:()=>helperHTML() 这类间接文案）
+    var funcs = {};
+    (function () {
+      for (var k = 0; k < toks.length; k++) {
+        if (toks[k].type === 'ident' && toks[k].value === 'function') {
+          var nt = toks[k + 1];
+          if (nt && nt.type === 'ident') {
+            // 找参数后的 {
+            var p = k + 2;
+            if (toks[p] && toks[p].type === 'punct' && toks[p].value === '(') {
+              var pc = mp[p];
+              if (pc > 0 && toks[pc + 1] && toks[pc + 1].type === 'punct' && toks[pc + 1].value === '{') {
+                var bc = mp[pc + 1];
+                if (bc > 0) funcs[nt.value] = { bodyStart: pc + 1, bodyEnd: bc };
+              }
+            }
+          }
+        }
+      }
+    })();
+
+    var BUILTIN_CALLS = {
+      if: 1, for: 1, while: 1, switch: 1, return: 1, function: 1, catch: 1, Math: 1, String: 1,
+      Number: 1, Array: 1, JSON: 1, Object: 1, document: 1, Date: 1, parseInt: 1, parseFloat: 1,
+      Boolean: 1, isNaN: 1, RegExp: 1, Set: 1, Map: 1, window: 1, console: 1, requestAnimationFrame: 1
+    };
+
+    var covered = {}; // 已被结构化收录的字面量 token 下标
+
+    /* ---------- 字面量 → 文本槽 ---------- */
+    function literalCovered(litIdx) { covered[litIdx] = 1; }
+
+    /** 在一个普通字符串/模板字面量上生成文字槽（ctrls / 辅助函数用：按 HTML 文本节点切） */
+    function addHtmlLiteralSlots(group, litIdx, prefix, defaultLabel) {
+      var tok = toks[litIdx];
+      if (!tok || (tok.type !== 'str' && tok.type !== 'tmpl')) return;
+      literalCovered(litIdx);
+      var dec = decodeLiteral(doc, tok);
+      if (tok.type === 'str' && !/[<]/.test(dec.text)) {
+        // 纯文本字面量（如三元分支里的标签文字）：只收真正像“给人看的文字”的
+        if (!/\S/.test(dec.text)) return;
+        if (!CJK_RE.test(dec.text)) return;
+        addSlot(group, {
+          kind: 'htmltext', js: true, quote: dec.quote, label: defaultLabel || '文字', ctx: defaultLabel || '文字',
+          rawStart: dec.bnd[0], rawEnd: dec.bnd[dec.text.length], value: decodeEntities(dec.text)
+        });
+        return;
+      }
+      var events = scanFragment(dec.text, 0, dec.text.length);
+      var stack = [];
+      for (var k = 0; k < events.length; k++) {
+        var ev = events[k];
+        if (ev.type === 'open') {
+          if (!VOID_TAGS[ev.name] && !ev.selfClose) stack.push({ tag: ev.name, cls: ev.attrs['class'] || '' });
+        } else if (ev.type === 'close') {
+          for (var s = stack.length - 1; s >= 0; s--) if (stack[s].tag === ev.name) { stack.length = s; break; }
+        } else {
+          if (!CJK_RE.test(ev.value) && !/[A-Za-z0-9]{2,}/.test(ev.value)) continue;
+          var ctx = ctxLabelOf(stack);
+          addSlot(group, {
+            kind: 'htmltext', js: true, quote: dec.quote, label: ctx, ctx: ctx,
+            rawStart: dec.bnd[ev.i], rawEnd: dec.bnd[ev.j], value: ev.value,
+            extra: { tag: stack.length ? stack[stack.length - 1].tag : '', cls: stack.length ? stack[stack.length - 1].cls : '' }
+          });
+        }
+      }
+    }
+
+    /** 找出 token 区间内被调用的、在本脚本内有定义的辅助函数 */
+    function findCalls(a, b) {
+      var out = [];
+      for (var k = a; k <= b; k++) {
+        var t = toks[k];
+        if (t.type !== 'ident' || BUILTIN_CALLS[t.value]) continue;
+        if (!funcs[t.value]) continue;
+        var nxt = toks[k + 1];
+        if (!nxt || nxt.type !== 'punct' || nxt.value !== '(') continue;
+        var prv = toks[k - 1];
+        if (prv && prv.type === 'punct' && (prv.value === '.' || prv.value === '?')) continue;
+        if (out.indexOf(t.value) < 0) out.push(t.value);
+      }
+      return out;
+    }
+
+    function collectHtmlFromRange(group, a, b, seen, depth) {
+      if (depth > 4) return;
+      for (var k = a; k <= b; k++) {
+        var t = toks[k];
+        if (t.type === 'str' || t.type === 'tmpl') {
+          if (covered[k]) continue;
+          var raw = doc.slice(t.start, t.end);
+          if (!CJK_RE.test(raw) && raw.indexOf('<') < 0) { covered[k] = 1; continue; }
+          if (t.type === 'tmpl') {
+            var dec = decodeLiteral(doc, t);
+            if (dec.text.indexOf(HOLE) >= 0 && dec.text.replace(/\u0000/g, '').trim() === '') { literalCovered(k); continue; }
+          }
+          addHtmlLiteralSlots(group, k, '', '辅助函数文字');
+        }
+      }
+      var calls = findCalls(a, b);
+      calls.forEach(function (name) {
+        if (seen[name]) return;
+        seen[name] = 1;
+        var f = funcs[name];
+        collectHtmlFromRange(group, f.bodyStart, f.bodyEnd, seen, depth + 1);
+      });
+    }
+
+    /** 解析属性值（t / brief / ans / k 等）：返回 {lits:[idx], isArray} */
+    function valueShape(p) {
+      var a = p.startIdx, b = p.endIdx;
+      if (a > b) return null;
+      // 剥掉箭头函数 `()=>` / `x=>`
+      var arrow = -1;
+      for (var k = a; k <= b; k++) {
+        var t = toks[k];
+        if (t.type === 'punct' && t.value === '=>') {
+          // 只能是顶层箭头（params 在前、表达式在后）
+          arrow = k; break;
+        }
+        if (t.type === 'punct' && (t.value === ';' || t.value === '{')) break;
+      }
+      if (arrow >= 0) a = arrow + 1;
+      // 去括号
+      while (a <= b && toks[a].type === 'punct' && toks[a].value === '(' && mp[a] === b) { a++; b--; }
+      if (a > b) return null;
+      if (toks[a].type === 'str' || toks[a].type === 'tmpl') {
+        if (a === b) return { lits: [a], isArray: false };
+        return null;
+      }
+      if (toks[a].type === 'punct' && toks[a].value === '[' && mp[a] === b) {
+        var lits = [];
+        var k2 = a + 1;
+        while (k2 < b) {
+          var e = k2, d = 0;
+          while (e < b) {
+            var te = toks[e];
+            if (te.type === 'punct' && (te.value === '(' || te.value === '[' || te.value === '{')) d++;
+            else if (te.type === 'punct' && (te.value === ')' || te.value === ']' || te.value === '}')) d--;
+            else if (d === 0 && te.type === 'punct' && te.value === ',') break;
+            e++;
+          }
+          if (e - k2 === 1 && (toks[k2].type === 'str' || toks[k2].type === 'tmpl')) lits.push(k2);
+          k2 = e + 1;
+        }
+        return { lits: lits, isArray: true };
+      }
+      return { lits: [], isArray: false };
+    }
+
+    /* ---------- 站级对象 ---------- */
+    var stationObjs = objs.filter(function (o) {
+      if (o.closeIdx < 0) return false;
+      var names = {};
+      o.props.forEach(function (p) { names[p.name] = p; });
+      return names.t && (names.brief || names.ctrls);
+    });
+
+    var navGroup = null;
+    var stationGroups = [];
+    var ordinal = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩', '⑪', '⑫', '⑬', '⑭', '⑮'];
+
+    stationObjs.forEach(function (o, si) {
+      var pmap = {};
+      o.props.forEach(function (p) { pmap[p.name] = p; });
+      var kText = '', tText = '';
+      if (pmap.k) {
+        var kShape = valueShape(pmap.k);
+        if (kShape && kShape.lits.length === 1) {
+          var kDec = decodeLiteral(doc, toks[kShape.lits[0]]);
+          if (kDec.text.indexOf(HOLE) < 0) kText = kDec.text;
+        }
+      }
+      if (pmap.t) {
+        var tShape = valueShape(pmap.t);
+        if (tShape && tShape.lits.length === 1) {
+          var tDec = decodeLiteral(doc, toks[tShape.lits[0]]);
+          if (tDec.text.indexOf(HOLE) < 0) tText = tDec.text;
+        }
+      }
+      var subTitle = kText ? kText.replace(/^第\s*\d+\s*站\s*·?\s*/, '') : tText;
+      var g = addGroup({
+        kind: 'station',
+        title: '第 ' + (si + 1) + ' 站' + (subTitle ? ' · ' + subTitle : ''),
+        stationIndex: si,
+        slots: []
+      });
+      stationGroups.push(g);
+
+      // 目录标签 k
+      if (pmap.k) {
+        var ks = valueShape(pmap.k);
+        if (ks && ks.lits.length === 1) {
+          var kt = toks[ks.lits[0]];
+          var kd = decodeLiteral(doc, kt);
+          if (kd.text.indexOf(HOLE) < 0) {
+            literalCovered(ks.lits[0]);
+            addSlot(g, {
+              kind: 'text', js: true, quote: kd.quote, label: '目录标签', ctx: 'k',
+              rawStart: kd.bnd[0], rawEnd: kd.bnd[kd.text.length], value: kd.text,
+              hint: '显示在目录里；如含“第 N 站”，请保持格式'
+            });
+          }
+        }
+      }
+      // 标题 t
+      if (pmap.t) {
+        var ts = valueShape(pmap.t);
+        if (ts && ts.lits.length === 1) {
+          var tt = toks[ts.lits[0]];
+          var td = decodeLiteral(doc, tt);
+          if (td.text.indexOf(HOLE) < 0) {
+            literalCovered(ts.lits[0]);
+            addSlot(g, {
+              kind: 'text', js: true, quote: td.quote, label: '标题', ctx: 't',
+              rawStart: td.bnd[0], rawEnd: td.bnd[td.text.length], value: td.text, big: true
+            });
+          }
+        }
+      }
+      // 引导语 brief
+      if (pmap.brief) {
+        var bs = valueShape(pmap.brief);
+        if (bs && bs.lits.length) {
+          bs.lits.forEach(function (li, bi) {
+            var bt = toks[li];
+            var bd = decodeLiteral(doc, bt);
+            literalCovered(li);
+            var lbl = bs.lits.length > 1 ? '引导语 ' + (ordinal[bi] || (bi + 1)) : '引导语';
+            addSlot(g, {
+              kind: 'rich', js: true, quote: bd.quote, label: lbl, ctx: 'brief',
+              rawStart: bd.bnd[0], rawEnd: bd.bnd[bd.text.length], value: bd.text
+            });
+          });
+        }
+      }
+      // 交互区 ctrls
+      if (pmap.ctrls) {
+        var cs = valueShape(pmap.ctrls);
+        var ctrlsStart = pmap.ctrls.startIdx, ctrlsEnd = pmap.ctrls.endIdx;
+        if (cs && cs.lits.length) {
+          cs.lits.forEach(function (li) { addHtmlLiteralSlots(g, li, '', '控件文字'); });
+        }
+        // 间接文案：ctrls 里调用的辅助函数
+        var calls = findCalls(pmap.ctrls.startIdx, pmap.ctrls.endIdx);
+        if (calls.length) {
+          var seen = {};
+          calls.forEach(function (name) {
+            if (seen[name]) return;
+            seen[name] = 1;
+            var f = funcs[name];
+            collectHtmlFromRange(g, f.bodyStart, f.bodyEnd, seen, 1);
+          });
+        }
+        g.hasCtrls = true;
+      }
+      // 答案 ans
+      if (pmap.ans) {
+        var as = valueShape(pmap.ans);
+        if (as && as.lits.length === 1) {
+          var at = toks[as.lits[0]];
+          var ad = decodeLiteral(doc, at);
+          literalCovered(as.lits[0]);
+          var ansTxt = ad.text;
+          if (ansTxt.indexOf(HOLE) >= 0) return;
+          addSlot(g, {
+            kind: 'rich', js: true, quote: ad.quote, label: '答案揭示', ctx: 'ans',
+            rawStart: ad.bnd[0], rawEnd: ad.bnd[ansTxt.length], value: ansTxt
+          });
+        }
+      }
+    });
+
+    /* ---------- 目录名称 navs=[...] ---------- */
+    (function () {
+      for (var k = 0; k + 3 < toks.length; k++) {
+        var t = toks[k];
+        if (t.type === 'ident' && t.value === 'navs' && toks[k + 1].type === 'punct' && toks[k + 1].value === '=' &&
+            toks[k + 2].type === 'punct' && toks[k + 2].value === '[') {
+          var cl = mp[k + 2];
+          if (cl < 0) break;
+          var ng = addGroup({ kind: 'nav', title: '目录名称（封面 / 结束页）', slots: [], collapsed: false });
+          var e = k + 3;
+          while (e < cl) {
+            var seg = e, d = 0;
+            while (seg < cl) {
+              var ts2 = toks[seg];
+              if (ts2.type === 'punct' && (ts2.value === '(' || ts2.value === '[' || ts2.value === '{')) d++;
+              else if (ts2.type === 'punct' && (ts2.value === ')' || ts2.value === ']' || ts2.value === '}')) d--;
+              else if (d === 0 && ts2.type === 'punct' && ts2.value === ',') break;
+              seg++;
+            }
+            if (seg - e === 1 && (toks[e].type === 'str' || toks[e].type === 'tmpl')) {
+              var litIdx = e, lt = toks[litIdx];
+              var ld = decodeLiteral(doc, lt);
+              if (ld.text.indexOf(HOLE) < 0) {
+                literalCovered(litIdx);
+                addSlot(ng, {
+                  kind: 'text', js: true, quote: ld.quote, label: '目录名称', ctx: 'navs',
+                  rawStart: ld.bnd[0], rawEnd: ld.bnd[ld.text.length], value: ld.text
+                });
+              }
+            }
+            e = seg + 1;
+          }
+          break;
+        }
+      }
+    })();
+
+    /* ---------- 其他脚本文案（兜底，保证没有文字被漏掉） ---------- */
+    var otherGroup = null;
+    for (var ti = 0; ti < toks.length; ti++) {
+      var tk = toks[ti];
+      if (tk.type !== 'str' && tk.type !== 'tmpl') continue;
+      if (covered[ti]) continue;
+      var d2;
+      try { d2 = decodeLiteral(doc, tk); } catch (e) { continue; }
+      if (!CJK_RE.test(d2.text)) continue;
+      if (d2.text.indexOf(HOLE) >= 0) continue; // 含 ${} 插值的动态片段不拆
+      if (!otherGroup) {
+        otherGroup = addGroup({
+          kind: 'other', title: '其他脚本文案（提示语、练习题、反馈）',
+          collapsed: true,
+          note: '这些文字散落在脚本各处的函数与数据里，按出现顺序列出，可按上方搜索框过滤。'
+        });
+      }
+      covered[ti] = 1;
+      var isHtml = /<[a-zA-Z/][^>]*>/.test(d2.text);
+      addSlot(otherGroup, {
+        kind: isHtml ? 'raw' : 'text', js: true, quote: d2.quote,
+        label: ctxOf(tk.start), ctx: ctxOf(tk.start),
+        rawStart: d2.bnd[0], rawEnd: d2.bnd[d2.text.length], value: d2.text,
+        multiline: isHtml || d2.text.length > 40
+      });
+    }
+
+    function finishGroups() {
+      // 排序：静态组 → 目录 → 站 → 其他；ui 组永远最后
+      var order = { head: 0, section: 1, nav: 2, station: 3, misc: 4, other: 5, ui: 9 };
+      groups.sort(function (a, b) {
+        var d = (order[a.kind] || 5) - (order[b.kind] || 5);
+        return d;
+      });
+    }
+    finishGroups();
+    meta.engine = stationObjs.length ? 'steps' : 'static';
+    meta.stationCount = stationObjs.length;
+    meta.total = slots.length;
+    return { engine: meta.engine, groups: groups, slots: slots, meta: meta };
+  }
+
+  /* ============================== 回写 ============================== */
+
+  function encodeSlot(slot, value) {
+    value = String(value == null ? '' : value);
+    if (slot.js) {
+      if (slot.kind === 'htmltext') return escapeForJs(escapeHtmlText(value), slot.quote);
+      // text / rich / raw：value 已是“HTML 或纯文本”，只需按 JS 字符串转义
+      return escapeForJs(value, slot.quote);
+    }
+    if (slot.kind === 'attr') return escapeAttr(value);
+    return escapeHtmlText(value);
+  }
+
+  /**
+   * edits: { slotId: newValue }
+   * 返回新的整份 HTML（未修改的槽位一字节不动）
+   */
+  function applyEdits(doc, slots, edits) {
+    var changes = [];
+    for (var i = 0; i < slots.length; i++) {
+      var s = slots[i];
+      if (!Object.prototype.hasOwnProperty.call(edits, s.id)) continue;
+      var nv = edits[s.id];
+      if (nv === undefined || nv === null) continue;
+      if (String(nv) === s.value) continue;
+      changes.push({ s: s, raw: encodeSlot(s, nv) });
+    }
+    changes.sort(function (a, b) { return b.s.rawStart - a.s.rawStart; });
+    var out = doc;
+    for (var k = 0; k < changes.length; k++) {
+      var c = changes[k];
+      out = out.slice(0, c.s.rawStart) + c.raw + out.slice(c.s.rawEnd);
+    }
+    return out;
+  }
+
+  /* ============================== 校验 ============================== */
+
+  /** 抽出所有内联脚本，做语法编译检查（只编译不执行） */
+  function syntaxCheck(doc) {
+    var re = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi, m;
+    var n = 0;
+    while ((m = re.exec(doc))) {
+      if (/\bsrc\s*=/i.test(m[1])) continue;
+      var body = m[2];
+      if (!body.trim()) continue;
+      n++;
+      try {
+        // 用一个不会与课件顶层变量冲突的函数体编译
+        new Function(body);
+      } catch (e) {
+        return { ok: false, message: String(e && e.message || e), script: n };
+      }
+    }
+    return { ok: true, scripts: n };
+  }
+
+  return {
+    tokenize: tokenize,
+    matchPairs: matchPairs,
+    decodeLiteral: decodeLiteral,
+    decodeEntities: decodeEntities,
+    escapeHtmlText: escapeHtmlText,
+    escapeForJs: escapeForJs,
+    scanFragment: scanFragment,
+    parseCourseware: parseCourseware,
+    applyEdits: applyEdits,
+    encodeSlot: encodeSlot,
+    syntaxCheck: syntaxCheck
+  };
+});
+
+</script>
+<script>
+/* 课件文字编辑器 · 界面逻辑 */
+(function () {
+  'use strict';
+  var CORE = window.CWCore;
+  var $ = function (id) { return document.getElementById(id); };
+  var LS_CFG = 'cw_ed_cfg_v1', LS_DRAFT = 'cw_ed_draft_v1', LS_OAUTH = 'cw_ed_oauth_v1';
+  var API = 'https://api.github.com';
+  /* 一键登录（设备码流程）需要自建中转：relay 为中转地址，clientId 为 OAuth App 的 Client ID */
+  var OAUTH = { relay: '', clientId: '' };
+
+  var state = {
+    src: 'gh',
+    cfg: { owner: 'Andrew-Pei', repo: 'scitech-edu', branch: 'main', token: '', remember: true, lastPath: '', auth: '' },
+    connected: false,
+    files: [],
+    titles: {},
+    path: '', dir: '', sha: '', doc: '', parsed: null,
+    isGithub: false, localName: '',
+    edits: {},
+    filter: '', onlyDirty: false,
+    slotById: {}
+  };
+
+  /* ============================== 小工具 ============================== */
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function escAttr(s) { return esc(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+  var toastT = null;
+  function toast(msg, kind) {
+    var t = $('toast'); t.textContent = msg;
+    t.className = 'toast show' + (kind ? ' ' + kind : '');
+    clearTimeout(toastT); toastT = setTimeout(function () { t.className = 'toast'; }, 3400);
+  }
+  function setStatus(msg) { $('statusMsg').textContent = msg; }
+  function fmtSize(n) { return n > 1024 * 1024 ? (n / 1024 / 1024).toFixed(2) + ' MB' : Math.round(n / 1024) + ' KB'; }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  function b64(bytes) {
+    var s = '', CH = 0x8000;
+    for (var i = 0; i < bytes.length; i += CH) s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+    return btoa(s);
+  }
+  function encPath(p) { return p.split('/').map(encodeURIComponent).join('/'); }
+
+  /* ============================== 富文本处理 ============================== */
+  function sanitizeRich(html) {
+    var root = document.createElement('div');
+    root.innerHTML = html;
+    function walk(node) {
+      var out = '';
+      for (var i = 0; i < node.childNodes.length; i++) {
+        var ch = node.childNodes[i];
+        if (ch.nodeType === 3) out += esc(ch.nodeValue);
+        else if (ch.nodeType === 1) {
+          var t = ch.tagName.toLowerCase();
+          if (t === 'br') out += '<br>';
+          else if (t === 'em' || t === 'i') out += '<em>' + walk(ch) + '</em>';
+          else if (t === 'b' || t === 'strong') out += '<b>' + walk(ch) + '</b>';
+          else if (t === 'div' || t === 'p') out += (out && out.slice(-4) !== '<br>' ? '<br>' : '') + walk(ch);
+          else out += walk(ch);
+        }
+      }
+      return out;
+    }
+    return walk(root).replace(/\u200b/g, '');
+  }
+  function canonRich(html) {
+    var d = document.createElement('div');
+    d.innerHTML = html;
+    return sanitizeRich(d.innerHTML);
+  }
+
+  /* ============================== 数据访问 ============================== */
+  function hasEdit(sid) { return Object.prototype.hasOwnProperty.call(state.edits, sid); }
+  function baseVal(slot) {
+    if (slot.kind === 'rich') return slot._canon !== undefined ? slot._canon : slot.value;
+    return slot.value;
+  }
+  function getVal(slot) { return hasEdit(slot.id) ? state.edits[slot.id] : baseVal(slot); }
+  function dirtyCount() { return Object.keys(state.edits).length; }
+  function visibleGroups() {
+    if (!state.parsed) return [];
+    return state.parsed.groups.filter(function (g) { return g.slots.length > 0; });
+  }
+
+  /* ============================== 渲染：结构树与编辑区 ============================== */
+  var EMPTY_HTML = '';
+  function navIdx(g) {
+    if (g.kind === 'station') return String(g.stationIndex + 1).padStart(2, '0');
+    if (g.kind === 'section') return '页';
+    if (g.kind === 'head') return '题';
+    if (g.kind === 'nav') return '目';
+    if (g.kind === 'other') return '文';
+    if (g.kind === 'ui') return '界';
+    return '·';
+  }
+  function cardIdx(g) {
+    if (g.kind === 'station') return String(g.stationIndex + 1).padStart(2, '0');
+    return navIdx(g);
+  }
+  function groupDirtyN(g) {
+    var n = 0;
+    for (var i = 0; i < g.slots.length; i++) if (hasEdit(g.slots[i].id)) n++;
+    return n;
+  }
+  function buildFieldHtml(slot) {
+    var dirty = hasEdit(slot.id);
+    var val = getVal(slot);
+    var ctrl;
+    if (slot.kind === 'rich') {
+      ctrl = '<div class="richtools">' +
+        '<button class="rt" data-rt="em" title="强调（青色加粗）">强调</button>' +
+        '<button class="rt" data-rt="b" title="加粗">加粗</button>' +
+        '<button class="rt" data-rt="clear" title="清除选中部分的格式">清除格式</button></div>' +
+        '<div class="rich" contenteditable="true" spellcheck="false" data-rich="' + slot.id + '">' + val + '</div>';
+    } else if (slot.kind === 'raw' || slot.multiline || /\n/.test(val) || val.length > 44) {
+      ctrl = '<textarea class="in ta' + (slot.kind === 'raw' ? ' mono' : '') + '" data-in="' + slot.id + '" rows="1" spellcheck="false">' + esc(val) + '</textarea>';
+    } else {
+      ctrl = '<input class="in' + (slot.big ? ' big' : '') + '" type="text" data-in="' + slot.id + '" value="' + escAttr(val) + '" spellcheck="false">';
+    }
+    return '<div class="field' + (dirty ? ' dirty' : '') + '" data-sid="' + slot.id + '">' +
+      '<div class="fhead"><span class="chip">' + esc(slot.label) + '</span>' +
+      (slot.hint ? '<span class="fhint">' + esc(slot.hint) + '</span>' : '') +
+      (slot.kind === 'raw' ? '<span class="fhint">含 HTML 标签，请保留标签结构</span>' : '') +
+      '<button class="rv" data-rv="' + slot.id + '"' + (dirty ? '' : ' hidden') + ' title="还原这一处">还原</button></div>' +
+      '<div class="fwrap">' + ctrl + '</div>' +
+      '</div>';
+  }
+  /* 紧凑行：标签在左、输入框在右（控件文字、脚本文案等短字段） */
+  function buildCompactFieldHtml(slot) {
+    var dirty = hasEdit(slot.id);
+    var val = getVal(slot);
+    var multi = slot.kind === 'raw' || slot.multiline || /\n/.test(val) || val.length > 56;
+    var ctrl;
+    if (multi) {
+      ctrl = '<textarea class="in ta' + (slot.kind === 'raw' ? ' mono' : '') + '" data-in="' + slot.id + '" rows="1" spellcheck="false">' + esc(val) + '</textarea>';
+    } else {
+      ctrl = '<input class="in" type="text" data-in="' + slot.id + '" value="' + escAttr(val) + '" spellcheck="false">';
+    }
+    return '<div class="field compact' + (dirty ? ' dirty' : '') + (multi ? ' multi' : '') + '" data-sid="' + slot.id + '">' +
+      '<span class="chip" title="' + escAttr(slot.label) + '">' + esc(slot.label) + '</span>' +
+      '<div class="fwrap">' + ctrl + '</div>' +
+      '<button class="rv" data-rv="' + slot.id + '"' + (dirty ? '' : ' hidden') + ' title="还原这一处">还原</button>' +
+      '</div>';
+  }
+  function isCompactKind(slot) {
+    return slot.kind === 'htmltext' || slot.kind === 'attr' ||
+      (slot.kind === 'text' && slot.ctx !== 't') || slot.kind === 'raw';
+  }
+  function buildEditorHTML() {
+    var out = '';
+    visibleGroups().forEach(function (g) {
+      var dn = groupDirtyN(g);
+      out += '<section class="card kind-' + g.kind + (g.collapsed ? ' collapsed' : '') + '" id="card-' + g.id + '" data-gid="' + g.id + '">' +
+        '<div class="card-head">' +
+        '<span class="idx">' + esc(cardIdx(g)) + '</span>' +
+        '<div class="ttl">' + esc(g.title) + '</div>' +
+        '<div class="meta" data-meta="' + g.id + '">' + g.slots.length + ' 处' + (dn ? ' · <b>已改 ' + dn + '</b>' : '') + '</div>' +
+        '<button class="foldbtn" data-fold="' + g.id + '" title="收起 / 展开">' + (g.collapsed ? '▸' : '▾') + '</button>' +
+        '</div>' +
+        (g.note ? '<div class="card-note">' + esc(g.note) + '</div>' : '') +
+        '<div class="card-body">' + g.slots.map(function (s) { return isCompactKind(s) ? buildCompactFieldHtml(s) : buildFieldHtml(s); }).join('') + '</div>' +
+        '</section>';
+    });
+    return out;
+  }
+  function buildNavHTML() {
+    var out = '';
+    visibleGroups().forEach(function (g) {
+      var dn = groupDirtyN(g);
+      out += '<a class="nav-item kind-' + g.kind + (dn ? ' dirty' : '') + '" href="#card-' + g.id + '" data-gid="' + g.id + '">' +
+        '<span class="n">' + esc(navIdx(g)) + '</span><span class="t" title="' + escAttr(g.title) + '">' + esc(g.title) + '</span><i class="dot"></i></a>';
+    });
+    return out;
+  }
+
+  function renderAll() {
+    state.slotById = {};
+    if (state.parsed) {
+      // 富文本规范值（在首屏渲染前算好，用于比较“是否改动”）
+      state.parsed.slots.forEach(function (s) {
+        state.slotById[s.id] = s;
+        if (s.kind === 'rich') s._canon = canonRich(s.value);
+      });
+    }
+    $('nav').innerHTML = state.parsed ? buildNavHTML() : '';
+    $('editor').innerHTML = state.parsed ? buildEditorHTML() : EMPTY_HTML;
+    // 自适应高度
+    var tas = $('editor').querySelectorAll('textarea.in');
+    for (var i = 0; i < tas.length; i++) autoGrow(tas[i]);
+    applyFilter();
+    refreshChrome();
+    renderGroupMetaAll();
+  }
+  function autoGrow(el) {
+    if (!el || el.offsetParent === null) return;
+    el.style.height = 'auto';
+    el.style.height = Math.max(32, el.scrollHeight + 2) + 'px';
+  }
+  function renderGroupMetaAll() {
+    visibleGroups().forEach(function (g) {
+      var el = document.querySelector('[data-meta="' + g.id + '"]');
+      if (!el) return;
+      var dn = groupDirtyN(g);
+      el.innerHTML = g.slots.length + ' 处' + (dn ? ' · <b>已改 ' + dn + '</b>' : '');
+    });
+  }
+  function refreshChrome() {
+    var n = dirtyCount();
+    var cd = $('chipDirty');
+    cd.textContent = n ? '已改 ' + n + ' 处' : '未修改';
+    cd.className = 'chipstat' + (n ? ' on' : '');
+    var hasDoc = !!state.parsed;
+    $('btnPreview').disabled = !hasDoc;
+    $('btnDownload').disabled = !hasDoc;
+    $('btnValidate').disabled = !hasDoc;
+    $('btnUndoAll').disabled = !(n > 0);
+    $('btnCommit').disabled = !(n > 0 && state.isGithub && state.sha);
+    $('btnCommit').title = state.isGithub ? '' : '「本地文件」模式不能直接提交：请切换到 GitHub 仓库模式，或下载后手动上传';
+  }
+
+  /* 单个字段的脏状态刷新（不重绘，保持输入焦点） */
+  function markSlot(slot) {
+    var row = document.querySelector('.field[data-sid="' + slot.id + '"]');
+    var dirty = hasEdit(slot.id);
+    if (row) {
+      row.classList.toggle('dirty', dirty);
+      var rv = row.querySelector('.rv');
+      if (rv) rv.hidden = !dirty;
+      var ta = row.querySelector('textarea.in');
+      if (ta) autoGrow(ta);
+    }
+    var g = groupById(slot.groupId);
+    if (g) {
+      var meta = document.querySelector('[data-meta="' + g.id + '"]');
+      if (meta) {
+        var dn = groupDirtyN(g);
+        meta.innerHTML = g.slots.length + ' 处' + (dn ? ' · <b>已改 ' + dn + '</b>' : '');
+      }
+      var nav = document.querySelector('.nav-item[data-gid="' + g.id + '"]');
+      if (nav) nav.classList.toggle('dirty', groupDirtyN(g) > 0);
+    }
+    refreshChrome();
+  }
+  function groupById(gid) {
+    if (!state.parsed) return null;
+    for (var i = 0; i < state.parsed.groups.length; i++) if (state.parsed.groups[i].id === gid) return state.parsed.groups[i];
+    return null;
+  }
+
+  /* ============================== 编辑事件 ============================== */
+  var draftTimer = null, validateTimer = null;
+  function setEdit(sid, val) {
+    var slot = state.slotById[sid];
+    if (!slot) return;
+    var base = baseVal(slot);
+    if (val === base) delete state.edits[sid];
+    else state.edits[sid] = val;
+    markSlot(slot);
+    scheduleDraft();
+    scheduleValidate();
+  }
+  function scheduleDraft() {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(saveDraft, 500);
+  }
+  function draftKey() {
+    if (!state.parsed) return '';
+    if (state.isGithub) return 'gh:' + state.cfg.owner + '/' + state.cfg.repo + '@' + state.cfg.branch + ':' + state.path;
+    return 'local:' + state.localName + ':' + state.doc.length;
+  }
+  function saveDraft() {
+    var key = draftKey(); if (!key) return;
+    var n = dirtyCount();
+    try {
+      if (!n) { localStorage.removeItem(LS_DRAFT); return; }
+      localStorage.setItem(LS_DRAFT, JSON.stringify({ key: key, edits: state.edits, ts: Date.now() }));
+    } catch (e) { /* 忽略存储配额错误 */ }
+  }
+  function clearDraft() { try { localStorage.removeItem(LS_DRAFT); } catch (e) { } }
+
+  function scheduleValidate() {
+    clearTimeout(validateTimer);
+    validateTimer = setTimeout(runValidate, 450);
+  }
+  function runValidate() {
+    var chip = $('chipCheck');
+    if (!state.parsed || !dirtyCount()) { chip.style.display = 'none'; return 'idle'; }
+    var res;
+    try {
+      var doc = buildDoc();
+      res = CORE.syntaxCheck(doc);
+    } catch (e) { res = { ok: false, message: String(e && e.message || e) }; }
+    chip.style.display = '';
+    if (res.ok) { chip.className = 'chipstat ok'; chip.textContent = '✓ 脚本语法通过'; }
+    else { chip.className = 'chipstat err'; chip.textContent = '✗ 语法错误：' + String(res.message || '').slice(0, 60); }
+    return res.ok;
+  }
+
+  function buildDoc() {
+    if (!state.parsed || !dirtyCount()) return state.doc;
+    return CORE.applyEdits(state.doc, state.parsed.slots, state.edits);
+  }
+
+  /* 编辑器事件委托 */
+  function bindEditor() {
+    var ed = $('editor');
+
+    ed.addEventListener('input', function (e) {
+      var t = e.target;
+      if (t.hasAttribute && t.hasAttribute('data-in')) {
+        autoGrow(t);
+        setEdit(t.getAttribute('data-in'), t.value);
+        return;
+      }
+      var rich = t.closest ? t.closest('[data-rich]') : null;
+      if (rich) {
+        setEdit(rich.getAttribute('data-rich'), sanitizeRich(rich.innerHTML));
+      }
+    });
+
+    ed.addEventListener('keydown', function (e) {
+      var rich = e.target.closest ? e.target.closest('[data-rich]') : null;
+      if (rich && e.key === 'Enter') { e.preventDefault(); return; }
+      if (rich && (e.ctrlKey || e.metaKey) && (e.key === 'b' || e.key === 'i')) {
+        e.preventDefault();
+        document.execCommand(e.key === 'i' ? 'italic' : 'bold');
+        setEdit(rich.getAttribute('data-rich'), sanitizeRich(rich.innerHTML));
+      }
+    });
+
+    ed.addEventListener('paste', function (e) {
+      var rich = e.target.closest ? e.target.closest('[data-rich]') : null;
+      if (!rich) return;
+      e.preventDefault();
+      var text = (e.clipboardData || window.clipboardData).getData('text/plain') || '';
+      text = text.replace(/\s*\n\s*/g, ' ');
+      document.execCommand('insertText', false, text);
+    });
+
+    ed.addEventListener('mousedown', function (e) {
+      var rt = e.target.closest ? e.target.closest('.rt') : null;
+      if (rt) e.preventDefault(); // 保持富文本选区
+    });
+
+    ed.addEventListener('click', function (e) {
+      var rt = e.target.closest ? e.target.closest('.rt') : null;
+      if (rt) {
+        var field = rt.closest('.field');
+        var rich = field.querySelector('[data-rich]');
+        rich.focus();
+        var cmd = rt.getAttribute('data-rt');
+        try {
+          if (cmd === 'em') document.execCommand('italic');
+          else if (cmd === 'b') document.execCommand('bold');
+          else document.execCommand('removeFormat');
+        } catch (err) { }
+        setEdit(rich.getAttribute('data-rich'), sanitizeRich(rich.innerHTML));
+        return;
+      }
+      var rv = e.target.closest ? e.target.closest('[data-rv]') : null;
+      if (rv) {
+        var sid = rv.getAttribute('data-rv');
+        var slot = state.slotById[sid];
+        if (!slot) return;
+        delete state.edits[sid];
+        var row = rv.closest('.field');
+        // 回填控件原值
+        var inp = row.querySelector('[data-in]');
+        if (inp) inp.value = baseVal(slot);
+        var richEl = row.querySelector('[data-rich]');
+        if (richEl) richEl.innerHTML = baseVal(slot);
+        if (inp && inp.tagName === 'TEXTAREA') autoGrow(inp);
+        markSlot(slot);
+        scheduleDraft(); scheduleValidate();
+        return;
+      }
+      var fold = e.target.closest ? e.target.closest('[data-fold]') : null;
+      if (fold) {
+        var card = fold.closest('.card');
+        card.classList.toggle('collapsed');
+        fold.textContent = card.classList.contains('collapsed') ? '▸' : '▾';
+        return;
+      }
+    });
+  }
+
+  /* ============================== 侧栏：搜索与过滤 ============================== */
+  function applyFilter() {
+    if (!state.parsed) return;
+    var q = state.filter;
+    var shown = 0;
+    var rows = $('editor').querySelectorAll('.field');
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var slot = state.slotById[row.getAttribute('data-sid')];
+      if (!slot) continue;
+      var ok = true;
+      if (state.onlyDirty && !hasEdit(slot.id)) ok = false;
+      if (ok && q) {
+        var hay = (slot.label + ' ' + slot.ctx + ' ' + getVal(slot)).toLowerCase();
+        if (hay.indexOf(q) < 0) ok = false;
+      }
+      row.style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    }
+    var cards = $('editor').querySelectorAll('.card');
+    for (var c = 0; c < cards.length; c++) {
+      var card = cards[c];
+      var vis = 0;
+      var fr = card.querySelectorAll('.field');
+      for (var k = 0; k < fr.length; k++) if (fr[k].style.display !== 'none') vis++;
+      card.style.display = vis ? '' : 'none';
+      var gid = card.getAttribute('data-gid');
+      var nav = document.querySelector('.nav-item[data-gid="' + gid + '"]');
+      if (nav) nav.style.display = vis ? '' : 'none';
+    }
+    $('qcount').textContent = (q || state.onlyDirty) ? ('匹配 ' + shown + ' 处') : '';
+  }
+
+  /* ============================== 打开文档 ============================== */
+  function openDoc(opts) {
+    // opts: {doc, path, dir, sha, isGithub, localName}
+    setStatus('正在解析文字结构…');
+    var doc = opts.doc.replace(/^\uFEFF/, '');
+    var parsed;
+    try {
+      parsed = CORE.parseCourseware(doc);
+    } catch (e) {
+      console.error(e);
+      toast('解析失败：' + (e && e.message), 'err');
+      setStatus('解析失败');
+      return;
+    }
+    state.doc = opts.doc;
+    state.path = opts.path || '';
+    state.dir = opts.dir || '';
+    state.sha = opts.sha || '';
+    state.isGithub = !!opts.isGithub;
+    state.localName = opts.localName || '';
+    state.parsed = parsed;
+    state.edits = {};
+    state.filter = ''; state.onlyDirty = false;
+    $('q').value = ''; $('onlyDirty').checked = false;
+
+    // 草稿恢复
+    var key = draftKey();
+    try {
+      var rawDraft = localStorage.getItem(LS_DRAFT);
+      if (rawDraft) {
+        var d = JSON.parse(rawDraft);
+        if (d && d.key === key && d.edits) {
+          var valid = {};
+          parsed.slots.forEach(function (s) {
+            if (Object.prototype.hasOwnProperty.call(d.edits, s.id)) valid[s.id] = d.edits[s.id];
+          });
+          var vn = Object.keys(valid).length;
+          if (vn > 0 && window.confirm('检测到上次未提交的修改（' + vn + ' 处），是否恢复？')) {
+            state.edits = valid;
+          } else if (vn > 0) {
+            clearDraft();
+          }
+        }
+      }
+    } catch (e) { }
+
+    renderAll();
+    updateFileMeta();
+    setStatus('已载入 · 共 ' + parsed.slots.length + ' 处可编辑文字' + (parsed.meta.stationCount ? ' · ' + parsed.meta.stationCount + ' 个页面/站' : ''));
+    window.scrollTo(0, 0);
+    $('chipCheck').style.display = 'none';
+    if (state.isGithub) {
+      state.cfg.lastPath = state.path; saveCfg();
+    }
+    if (dirtyCount()) scheduleValidate();
+  }
+
+  function updateFileMeta() {
+    var p = state.parsed; if (!p) return;
+    var name = state.isGithub ? state.path : state.localName;
+    var dirLabel = state.isGithub ? (state.dir || '根目录') : '本地文件';
+    var pages = state.isGithub ? pagesUrl() : '';
+    var html = '<b>' + esc(name) + '</b><span class="sep">·</span>' + p.slots.length + ' 处文字<span class="sep">·</span>' + fmtSize(state.doc.length) +
+      (pages ? '<span class="sep">·</span><a href="' + escAttr(pages) + '" target="_blank" rel="noopener">线上页面 ↗</a>' : '');
+    if (state.isGithub) $('fileMeta').innerHTML = html;
+    else $('fileMetaLocal').innerHTML = html;
+  }
+  function pagesUrl() {
+    if (!state.isGithub) return '';
+    return 'https://' + state.cfg.owner.toLowerCase() + '.github.io/' + state.cfg.repo + '/' + (state.dir ? state.dir + '/' : '');
+  }
+  function pagesBase() {
+    if (!state.isGithub) return '';
+    return 'https://' + state.cfg.owner.toLowerCase() + '.github.io/' + state.cfg.repo + '/' + (state.dir ? state.dir + '/' : '');
+  }
+
+  /* ============================== 预览 / 下载 / 校验 / 撤销 ============================== */
+  function doPreview() {
+    if (!state.parsed) return;
+    var doc = buildDoc();
+    if (state.isGithub) {
+      var base = pagesBase();
+      if (base && !/<base\b/i.test(doc)) {
+        doc = doc.replace(/<head(\s[^>]*)?>/i, function (m) { return m + '\n<base href="' + base + '">'; });
+      }
+    }
+    var blob = new Blob([doc], { type: 'text/html;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var w = window.open(url, '_blank');
+    if (!w) toast('浏览器拦截了新标签页，请允许弹出窗口', 'err');
+    else setStatus('已在新标签页打开改动后的课件（离线预览：若课件引用外部资源，请以 GitHub 模式预览）');
+    setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
+  }
+  function doDownload() {
+    if (!state.parsed) return;
+    var doc = buildDoc();
+    var name = state.isGithub ? (state.dir ? state.dir + '-' : '') + (state.path.split('/').pop() || 'index.html') : (state.localName || 'index.html');
+    var blob = new Blob([doc], { type: 'text/html;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+    setStatus('已下载：' + name + '（' + dirtyCount() + ' 处改动已写入）');
+  }
+  function doUndoAll() {
+    if (!dirtyCount()) return;
+    if (!window.confirm('放弃全部 ' + dirtyCount() + ' 处修改？')) return;
+    state.edits = {};
+    clearDraft();
+    renderAll();
+    $('chipCheck').style.display = 'none';
+    toast('已撤销全部修改');
+    setStatus('已恢复为原始内容');
+  }
+
+  /* ============================== GitHub ============================== */
+  function loadCfg() {
+    try {
+      var raw = localStorage.getItem(LS_CFG);
+      if (raw) {
+        var c = JSON.parse(raw);
+        ['owner', 'repo', 'branch', 'token', 'remember', 'lastPath', 'auth'].forEach(function (k) {
+          if (c[k] !== undefined) state.cfg[k] = c[k];
+        });
+      }
+    } catch (e) { }
+    // 支持「免输入书签」：链接形如 …/#token=github_pat_xxx，读入后立即从地址栏抹掉
+    var ht = importHashToken();
+    if (ht) { state.cfg.token = ht; state.cfg.remember = true; state.cfg.auth = 'pat'; saveCfg(); }
+    $('fRepo').value = state.cfg.owner + '/' + state.cfg.repo;
+    $('fBranch').value = state.cfg.branch;
+    $('fToken').value = state.cfg.token || '';
+    $('fRemember').checked = !!state.cfg.remember;
+    syncTokenLink();
+    refreshLoginUI();
+  }
+  function saveCfg() {
+    var c = {
+      owner: state.cfg.owner, repo: state.cfg.repo, branch: state.cfg.branch,
+      token: state.cfg.remember ? state.cfg.token : '', remember: !!state.cfg.remember,
+      lastPath: state.cfg.lastPath || '', auth: state.cfg.auth || ''
+    };
+    try { localStorage.setItem(LS_CFG, JSON.stringify(c)); } catch (e) { }
+  }
+  function readForm() {
+    var prevTok = state.cfg.token;
+    var repo = ($('fRepo').value || '').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/+$/, '');
+    var parts = repo.split('/');
+    if (parts.length < 2 || !parts[0] || !parts[1]) { toast('仓库格式应为 用户名/仓库名，例如 Andrew-Pei/scitech-edu', 'err'); return false; }
+    state.cfg.owner = parts[0]; state.cfg.repo = parts[1];
+    state.cfg.branch = ($('fBranch').value || 'main').trim();
+    state.cfg.token = ($('fToken').value || '').trim();
+    if (state.cfg.token !== prevTok) state.cfg.auth = state.cfg.token ? 'pat' : '';
+    state.cfg.remember = $('fRemember').checked;
+    saveCfg();
+    refreshLoginUI();
+    syncTokenLink();
+    return true;
+  }
+
+  /* ---------- 登录：记住 / 免输入书签 / 设备码一键登录 ---------- */
+  function loadOauth() {
+    try {
+      var o = JSON.parse(localStorage.getItem(LS_OAUTH) || 'null');
+      if (o && o.relay) { OAUTH.relay = String(o.relay).replace(/\/+$/, ''); OAUTH.clientId = String(o.clientId || '').trim(); }
+    } catch (e) { }
+  }
+  function refreshLoginUI() {
+    var has = !!state.cfg.token, on = !!OAUTH.relay;
+    $('btnLogin').style.display = on ? '' : 'none';
+    $('lnkOauth').style.display = on ? 'none' : '';
+    $('btnForget').style.display = has ? '' : 'none';
+    var w = $('whoami');
+    if (has) {
+      w.style.display = '';
+      w.textContent = '● 已登录 · ' + (state.cfg.auth === 'oauth' ? 'GitHub 授权' : 'Token') + (state.cfg.remember ? '（已记住）' : '（未记住）');
+    } else {
+      w.style.display = 'none';
+    }
+  }
+  /* 「创建 Token ↗」链接：按当前仓库所有者预填 GitHub 的细粒度 Token 创建页 */
+  function syncTokenLink() {
+    var owner = (($('fRepo').value || '').trim().split('/')[0] || state.cfg.owner || 'Andrew-Pei').replace(/[^A-Za-z0-9-]/g, '') || 'Andrew-Pei';
+    $('lnkNewToken').href = 'https://github.com/settings/personal-access-tokens/new' +
+      '?name=' + encodeURIComponent('courseware-editor') +
+      '&description=' + encodeURIComponent('课件文字编辑器：读写 scitech-edu 课件并提交') +
+      '&target_name=' + encodeURIComponent(owner) + '&expires_in=90&contents=write';
+  }
+  function importHashToken() {
+    var m = /[#&](?:token|t)=([^&]+)/.exec(location.hash || '');
+    if (!m) return '';
+    var tok = '';
+    try { tok = decodeURIComponent(m[1]).trim(); } catch (e) { return ''; }
+    if (!/^(github_pat_|ghp_|gho_|ghu_|ghs_)/.test(tok)) return '';
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
+    return tok;
+  }
+  function forgetLogin() {
+    state.cfg.token = ''; state.cfg.auth = '';
+    $('fToken').value = '';
+    saveCfg();
+    state.connected = false;
+    refreshLoginUI();
+    toast('已退出登录，本浏览器不再保存凭据', 'ok');
+    setStatus('已退出登录');
+  }
+  function makeBookmark() {
+    if (!state.cfg.token) { toast('还没有登录：先粘贴 Token 或点「用 GitHub 登录」', 'err'); return; }
+    if (!/^https?:$/.test(location.protocol)) { toast('免输入书签只在网页版（http/https 打开）里可用', 'err'); return; }
+    var url = location.origin + location.pathname + '#token=' + encodeURIComponent(state.cfg.token);
+    var inp = $('bmUrl'); inp.value = url; inp.focus(); inp.select();
+    var okMsg = function () { toast('已复制免输入书签链接（等同于 Token，请勿外传）', 'ok'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(okMsg, function () { toast('已生成，请按 Ctrl+C 复制'); });
+    else toast('已生成，请按 Ctrl+C 复制');
+  }
+  function openOauthSetup() {
+    $('oaRelay').value = OAUTH.relay || '';
+    $('oaClient').value = OAUTH.clientId || '';
+    $('oaMsg').textContent = '';
+    $('dlgOauth').showModal();
+  }
+  function saveOauthSetup(clear) {
+    var relay = clear ? '' : ($('oaRelay').value || '').trim().replace(/\/+$/, '');
+    var cid = clear ? '' : ($('oaClient').value || '').trim();
+    if (relay && !/^https:\/\/\S+$/i.test(relay) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(relay)) {
+      $('oaMsg').textContent = '中转地址需以 https:// 开头（本机调试可用 http://localhost:端口）'; return;
+    }
+    if (relay && !cid) { $('oaMsg').textContent = '请填写 OAuth App 的 Client ID'; return; }
+    OAUTH.relay = relay; OAUTH.clientId = cid;
+    try { localStorage.setItem(LS_OAUTH, JSON.stringify({ relay: relay, clientId: cid })); } catch (e) { }
+    refreshLoginUI();
+    $('dlgOauth').close();
+    toast(relay ? '已启用「用 GitHub 登录」' : '已清除一键登录设置', 'ok');
+  }
+
+  /* 设备码登录（RFC 8628）：POST {relay}/device/code → 用户到 GitHub 输入 user_code → 轮询 {relay}/device/token */
+  var login = { timer: null, gen: 0, deviceCode: '', interval: 5, expiresAt: 0, cancelled: false };
+  function loginStop() {
+    clearTimeout(login.timer); login.timer = null; login.gen++; login.cancelled = true;
+  }
+  function loginFail(msg) {
+    clearTimeout(login.timer); login.timer = null; login.cancelled = true;
+    $('lgMsg').textContent = msg;
+    $('lgLeft').textContent = '登录未完成';
+    $('lgCancel').textContent = '关闭';
+    setStatus('登录未完成：' + msg);
+  }
+  async function startLogin() {
+    if (!OAUTH.relay) { openOauthSetup(); return; }
+    loginStop();
+    var gen = login.gen;
+    setStatus('正在向 GitHub 申请一次性登录代码…');
+    var d = null;
+    try {
+      var res = await fetch(OAUTH.relay + '/device/code', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+        body: JSON.stringify({ client_id: OAUTH.clientId, scope: 'public_repo' })
+      });
+      try { d = await res.json(); } catch (e) { d = null; }
+      if (!res.ok || !d || d.error || !d.device_code) throw new Error((d && (d.error_description || d.error)) || ('HTTP ' + res.status));
+    } catch (e) {
+      setStatus('申请登录代码失败');
+      window.alert('无法通过登录中转申请登录代码：' + e.message + '\n\n请检查：\n① 顶部「一键登录设置」里的中转地址和 Client ID 是否正确；\n② 中转的 ALLOWED_ORIGINS 是否包含 ' + location.origin + '；\n③ 中转是否已部署成功。\n\n也可以直接用 Token 方式登录。');
+      return;
+    }
+    if (gen !== login.gen) return;
+    login.deviceCode = d.device_code;
+    login.interval = Math.max(5, Number(d.interval) || 5);
+    login.expiresAt = Date.now() + (Number(d.expires_in) || 900) * 1000;
+    login.cancelled = false;
+    $('lgCode').textContent = d.user_code;
+    $('lgOpen').href = d.verification_uri || 'https://github.com/login/device';
+    $('lgMsg').textContent = '';
+    $('lgCancel').textContent = '取消';
+    $('lgLeft').textContent = '等待你在 GitHub 页面授权…（代码 ' + Math.round((Number(d.expires_in) || 900) / 60) + ' 分钟内有效）';
+    if (!$('dlgLogin').open) $('dlgLogin').showModal();
+    setStatus('等待 GitHub 授权：请在授权页输入代码 ' + d.user_code + ' …');
+    login.timer = setTimeout(function () { pollLogin(gen); }, login.interval * 1000);
+  }
+  async function pollLogin(gen) {
+    if (gen !== login.gen || login.cancelled) return;
+    if (Date.now() > login.expiresAt) { loginFail('代码已过期，请重新点「用 GitHub 登录」'); return; }
+    var d = null, netErr = false;
+    try {
+      var res = await fetch(OAUTH.relay + '/device/token', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+        body: JSON.stringify({ client_id: OAUTH.clientId, device_code: login.deviceCode, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' })
+      });
+      try { d = await res.json(); } catch (e) { d = null; }
+    } catch (e) { netErr = true; }
+    if (gen !== login.gen || login.cancelled) return;
+    if (d && d.access_token) { loginDone(d.access_token); return; }
+    var err = (d && d.error) || '';
+    if (netErr) { $('lgMsg').textContent = '网络抖动，重试中…'; }
+    else if (err === 'authorization_pending') { $('lgMsg').textContent = ''; }
+    else if (err === 'slow_down') { login.interval = Math.min(60, login.interval + 5); }
+    else if (err === 'expired_token') { loginFail('代码已过期，请重新点「用 GitHub 登录」'); return; }
+    else if (err === 'access_denied') { loginFail('你在 GitHub 页面拒绝了授权'); return; }
+    else if (err === 'device_flow_disabled') { loginFail('这个 OAuth App 没启用 Device Flow，请在 GitHub 应用设置里勾选 Enable Device Flow'); return; }
+    else if (err === 'incorrect_client_credentials') { loginFail('Client ID 不正确，请检查「一键登录设置」'); return; }
+    else if (err) { loginFail('登录失败：' + (d.error_description || err)); return; }
+    login.timer = setTimeout(function () { pollLogin(gen); }, login.interval * 1000);
+  }
+  function loginDone(tok) {
+    clearTimeout(login.timer); login.timer = null; login.cancelled = true; login.gen++;
+    state.cfg.token = tok; state.cfg.remember = true; state.cfg.auth = 'oauth';
+    $('fToken').value = tok; $('fRemember').checked = true;
+    saveCfg();
+    refreshLoginUI();
+    if ($('dlgLogin').open) $('dlgLogin').close();
+    toast('GitHub 登录成功', 'ok');
+    connect(false);
+  }
+  async function copyLoginCode() {
+    var code = $('lgCode').textContent || '';
+    try { await navigator.clipboard.writeText(code); toast('已复制代码 ' + code, 'ok'); }
+    catch (e) { toast('请手动选中并复制上面的代码', 'err'); }
+  }
+
+  function ghHeaders(extra) {
+    var h = { 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+    if (state.cfg.token) h['Authorization'] = 'Bearer ' + state.cfg.token;
+    if (extra) for (var k in extra) h[k] = extra[k];
+    return h;
+  }
+  function explainGh(status, msg) {
+    var m = '';
+    if (status === 401) m = 'Token 无效或已过期，请重新生成并粘贴。';
+    else if (status === 403) m = '没有写权限：请确认 Token 的 Contents 权限为 Read and write、仓库已勾选，且没有触发限流。';
+    else if (status === 404) m = '找不到仓库 / 分支 / 文件：请检查仓库名、分支名和 Token 的可见范围。';
+    else if (status === 409) m = '文件刚在别处被更新过（版本冲突）。请重新载入该文件后再改。';
+    else if (status === 422) m = '提交被拒绝：文件 sha 不匹配，可能刚被更新过，请重新载入。';
+    else m = 'GitHub 返回 ' + status + '。';
+    if (msg) m += '（' + msg + '）';
+    return m;
+  }
+  async function ghJson(url, opts) {
+    var res = await fetch(API + url, {
+      method: (opts && opts.method) || 'GET',
+      headers: ghHeaders(opts && opts.headers),
+      body: opts && opts.body,
+      cache: 'no-store'
+    });
+    var data = null;
+    try { data = await res.json(); } catch (e) { }
+    if (!res.ok) {
+      var err = new Error((data && data.message) || ('HTTP ' + res.status));
+      err.status = res.status; err.data = data;
+      throw err;
+    }
+    return data;
+  }
+
+  /* 是否运行在 WorkBuddy 内置预览面板里（预览服务带 CSP，connect-src 不含 api.github.com） */
+  function inPreviewPanel() {
+    return /^https?:$/.test(location.protocol) && /\/static-html\//.test(location.pathname);
+  }
+  function connectFailMessage(detail) {
+    var lines = [];
+    if (inPreviewPanel()) {
+      lines.push('你现在是在「内置预览面板」里打开本页面的，面板的安全策略（CSP）禁止访问 api.github.com，所以连不上 GitHub。');
+      lines.push('解决办法：请用 Chrome / Edge 直接打开本文件（双击 课件文字编辑器.html，或把它拖进浏览器窗口），再点「连接并列出课件」。');
+      lines.push('在这里也可以先用「本地文件」模式改字并下载。');
+    } else {
+      lines.push('无法连接 api.github.com（' + (detail || '网络错误') + '）。请检查：');
+      lines.push('① 是否用 Chrome / Edge 直接打开的本文件（而不是在内置预览面板或别的受限窗口里）；');
+      lines.push('② 本机网络能否访问 api.github.com（部分网络需要代理，可先在浏览器打开 https://api.github.com/ 看能否显示 JSON）；');
+      lines.push('③ 若只是临时改字，也可以切到「本地文件」模式，改完点「下载 HTML」。');
+    }
+    return lines.join('\n');
+  }
+
+  async function connect(auto) {
+    if (!auto) { if (!readForm()) return; }
+    var o = state.cfg.owner, r = state.cfg.repo, b = state.cfg.branch;
+    if (!state.cfg.token) { if (!auto) toast('请先粘贴 Token，或点「' + (OAUTH.relay ? '用 GitHub 登录' : '创建 Token ↗') + '」', 'err'); return; }
+    setStatus('正在连接 GitHub：' + o + '/' + r + ' @ ' + b + ' …');
+    try {
+      var tree = await ghJson('/repos/' + o + '/' + r + '/git/trees/' + encodeURIComponent(b) + '?recursive=1');
+      var files = (tree.tree || []).filter(function (t) { return t.type === 'blob' && /\.html?$/i.test(t.path); });
+      // 只要每个目录里的入口页与课时版，忽略 assets 下的 html（一般没有）
+      state.files = files;
+      state.connected = true;
+      // 尝试取导航页里的中文名
+      state.titles = {};
+      try {
+        var resIdx = await fetch(API + '/repos/' + o + '/' + r + '/contents/index.html?ref=' + encodeURIComponent(b), { headers: ghHeaders({ 'Accept': 'application/vnd.github.raw' }), cache: 'no-store' });
+        if (resIdx.ok) {
+          var idx = await resIdx.text();
+          var re = /href="\.\/([^"/]+)\/?"[\s\S]{0,240}?class="name"[^>]*>([^<]+)</g, m;
+          while ((m = re.exec(idx))) state.titles[m[1]] = m[2].trim();
+        }
+      } catch (e) { }
+      fillFileSelect();
+      setStatus('已连接 · 找到 ' + files.length + ' 个 HTML 文件');
+      if (!auto) toast('连接成功，共 ' + files.length + ' 个页面', 'ok');
+      // 自动载入上次的文件
+      if (state.cfg.lastPath && files.some(function (f) { return f.path === state.cfg.lastPath; })) {
+        $('fFile').value = state.cfg.lastPath;
+        loadFromGithub(state.cfg.lastPath);
+      } else if (!auto && files.length) {
+        var pick = files.filter(function (f) { return /(^|\/)index\.html$/i.test(f.path) && f.path.indexOf('/') > 0; })[0] || files[0];
+        $('fFile').value = pick.path;
+        loadFromGithub(pick.path);
+      }
+    } catch (e) {
+      state.connected = false;
+      if (e.status) {
+        var msg = explainGh(e.status, e.message);
+        setStatus('连接失败：' + msg);
+        toast('连接失败', 'err');
+        if (!auto) window.alert(msg);
+      } else {
+        var msg2 = connectFailMessage(e.message);
+        setStatus('连接失败：无法连接 GitHub');
+        toast('无法连接 GitHub', 'err');
+        if (!auto) window.alert(msg2);
+      }
+    }
+  }
+
+  function fillFileSelect() {
+    var sel = $('fFile');
+    sel.innerHTML = '';
+    var opt0 = document.createElement('option');
+    opt0.value = ''; opt0.textContent = '— 选择要编辑的课件（' + state.files.length + '）—';
+    sel.appendChild(opt0);
+    state.files
+      .slice()
+      .sort(function (a, b) { return a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path); })
+      .forEach(function (f) {
+        var o = document.createElement('option');
+        var seg = f.path.split('/');
+        var dir = seg.length > 1 ? seg[0] : '';
+        var title = state.titles[dir] || '';
+        var base = seg[seg.length - 1];
+        var label = (dir ? dir + ' · ' : '') + (title ? title + ' — ' : '') + base + '  (' + fmtSize(f.size || 0) + ')';
+        o.value = f.path; o.textContent = label;
+        sel.appendChild(o);
+      });
+  }
+
+  async function loadFromGithub(path) {
+    var f = state.files.filter(function (x) { return x.path === path; })[0];
+    if (!f) { toast('文件不在列表中', 'err'); return; }
+    var o = state.cfg.owner, r = state.cfg.repo, b = state.cfg.branch;
+    setStatus('正在读取 ' + path + ' …');
+    try {
+      var res = await fetch(API + '/repos/' + o + '/' + r + '/contents/' + encPath(path) + '?ref=' + encodeURIComponent(b), {
+        headers: ghHeaders({ 'Accept': 'application/vnd.github.raw' }), cache: 'no-store'
+      });
+      if (!res.ok) { var d = null; try { d = await res.json(); } catch (e) { } throw Object.assign(new Error(d && d.message || ('HTTP ' + res.status)), { status: res.status }); }
+      var text = await res.text();
+      var dir = path.indexOf('/') > 0 ? path.slice(0, path.indexOf('/')) : '';
+      openDoc({ doc: text, path: path, dir: dir, sha: f.sha, isGithub: true });
+    } catch (e) {
+      var msg = e.status ? explainGh(e.status, e.message) : ('读取失败：' + e.message);
+      setStatus('读取失败：' + msg);
+      toast('读取失败', 'err');
+    }
+  }
+
+  /* ---------- 提交 ---------- */
+  function openCommitDialog() {
+    if (!state.parsed || !dirtyCount() || !state.isGithub) return;
+    var n = dirtyCount();
+    var defMsg = '更新课件文字：' + (state.dir || state.path) + '（' + n + ' 处）';
+    $('cmTitle').textContent = '提交到 GitHub';
+    $('cmBody').innerHTML =
+      '<p>将把 <code>' + esc(state.path) + '</code> 的新版本直接提交到 <b>' + esc(state.cfg.branch) + '</b> 分支，共 <b>' + n + ' 处</b>文字改动。</p>' +
+      '<p>提交后 GitHub Pages 会自动重新部署（通常 1 分钟内生效）。</p>' +
+      '<label style="display:block;color:var(--muted);font-size:12.5px">提交说明（Commit message）' +
+      '<input class="in commitmsg" id="cmMsg" value="' + escAttr(defMsg) + '" spellcheck="false"></label>' +
+      '<div id="cmErr"></div>';
+    $('cmFoot').style.display = '';
+    $('cmGo').style.display = ''; $('cmGo').disabled = false; $('cmGo').textContent = '提交并部署';
+    $('cmCancel').textContent = '取消';
+    $('cmLeft').textContent = '目标：' + state.cfg.owner + '/' + state.cfg.repo + ' @ ' + state.cfg.branch;
+    $('dlgCommit').showModal();
+    setTimeout(function () { var el = $('cmMsg'); if (el) el.focus(); }, 50);
+  }
+  async function doCommit() {
+    var msg = ($('cmMsg') && $('cmMsg').value || '').trim() || '更新课件文字';
+    var html = buildDoc();
+    var sc = CORE.syntaxCheck(html);
+    if (!sc.ok) {
+      $('cmErr').innerHTML = '<div class="errbox">改动后的脚本存在语法错误，已阻止提交：' + esc(sc.message || '') + '</div>';
+      return;
+    }
+    var o = state.cfg.owner, r = state.cfg.repo, b = state.cfg.branch;
+    $('cmGo').disabled = true; $('cmGo').textContent = '提交中…';
+    $('cmErr').innerHTML = '';
+    try {
+      var content = b64(new TextEncoder().encode(html));
+      var data = await ghJson('/repos/' + o + '/' + r + '/contents/' + encPath(state.path), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: msg, content: content, sha: state.sha, branch: b })
+      });
+      state.sha = (data && data.content && data.content.sha) || state.sha;
+      state.doc = html;
+      state.edits = {};
+      clearDraft();
+      renderAll();
+      $('chipCheck').style.display = 'none';
+      var commitUrl = data && data.commit && data.commit.html_url;
+      var pages = pagesUrl();
+      $('cmTitle').textContent = '提交成功';
+      $('cmBody').innerHTML =
+        '<div class="okbox"><b>✓ 已提交到 ' + esc(b) + ' 分支。</b>' +
+        (commitUrl ? '<br>提交记录：<a href="' + escAttr(commitUrl) + '" target="_blank" rel="noopener">' + esc(commitUrl) + '</a>' : '') +
+        (pages ? '<br>线上页面：<a href="' + escAttr(pages) + '" target="_blank" rel="noopener">' + esc(pages) + '</a><br><span style="color:var(--muted)">GitHub Pages 通常 1 分钟内自动更新，可直接刷新线上页面看效果。</span>' : '') +
+        '</div>';
+      $('cmFoot').style.display = '';
+      $('cmGo').style.display = 'none';
+      $('cmCancel').textContent = '关闭';
+      $('cmLeft').textContent = '已同步最新 sha，可以继续修改';
+      setStatus('已提交到 GitHub：' + state.path);
+      toast('已提交，Pages 稍后自动更新', 'ok');
+    } catch (e) {
+      var m = e.status ? explainGh(e.status, e.message) : ('提交失败（网络中断或浏览器拦截）：' + e.message);
+      $('cmErr').innerHTML = '<div class="errbox">' + esc(m) + '</div>';
+      $('cmGo').disabled = false; $('cmGo').textContent = '重试提交';
+      toast('提交失败', 'err');
+    }
+  }
+
+  /* ============================== 本地文件 ============================== */
+  function loadLocalFile(file) {
+    if (!file) return;
+    var fr = new FileReader();
+    setStatus('正在读取本地文件 ' + file.name + ' …');
+    fr.onload = function () {
+      openDoc({ doc: String(fr.result), path: file.name, dir: '', sha: '', isGithub: false, localName: file.name });
+    };
+    fr.onerror = function () { toast('读取本地文件失败', 'err'); };
+    fr.readAsText(file, 'utf-8');
+  }
+
+  /* ============================== 初始化 ============================== */
+  function bind() {
+    // 来源切换
+    $('srcTabs').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-src]'); if (!b) return;
+      state.src = b.getAttribute('data-src');
+      Array.prototype.forEach.call($('srcTabs').children, function (x) { x.classList.toggle('on', x === b); });
+      $('paneGh').style.display = state.src === 'gh' ? 'inline-flex' : 'none';
+      $('paneLocal').style.display = state.src === 'local' ? 'inline-flex' : 'none';
+    });
+    $('btnConnect').addEventListener('click', function () { connect(false); });
+    $('fFile').addEventListener('change', function () { if (this.value) loadFromGithub(this.value); });
+    $('fLocal').addEventListener('change', function () { loadLocalFile(this.files && this.files[0]); });
+    $('fToken').addEventListener('keydown', function (e) { if (e.key === 'Enter') connect(false); });
+    $('fRepo').addEventListener('input', syncTokenLink);
+
+    // 登录相关
+    $('btnLogin').addEventListener('click', startLogin);
+    $('btnForget').addEventListener('click', function () { if (window.confirm('退出登录，并清除本浏览器里保存的凭据？')) forgetLogin(); });
+    $('lnkOauth').addEventListener('click', function (e) { e.preventDefault(); openOauthSetup(); });
+    $('lgCopy').addEventListener('click', copyLoginCode);
+    $('lgCancel').addEventListener('click', function () { loginStop(); $('dlgLogin').close(); setStatus('已取消登录'); });
+    $('dlgLogin').addEventListener('cancel', function () { loginStop(); setStatus('已取消登录'); });
+    $('oaSave').addEventListener('click', function () { saveOauthSetup(false); });
+    $('oaRelay').addEventListener('input', function () { $('oaMsg').textContent = ''; });
+    $('oaClient').addEventListener('input', function () { $('oaMsg').textContent = ''; });
+    $('oaClear').addEventListener('click', function () { saveOauthSetup(true); });
+    $('oaClose').addEventListener('click', function () { $('dlgOauth').close(); });
+    $('btnBookmark').addEventListener('click', makeBookmark);
+
+    // 顶栏按钮
+    $('btnPreview').addEventListener('click', doPreview);
+    $('btnDownload').addEventListener('click', doDownload);
+    $('btnUndoAll').addEventListener('click', doUndoAll);
+    $('btnCommit').addEventListener('click', openCommitDialog);
+    $('btnValidate').addEventListener('click', function () {
+      if (!dirtyCount()) { toast('当前没有修改'); return; }
+      clearTimeout(validateTimer);
+      var ok = runValidate();
+      if (ok) toast('校验通过：改动后的脚本可以正常解析', 'ok'); else toast('校验未通过，请看顶栏提示', 'err');
+    });
+    $('cmGo').addEventListener('click', doCommit);
+    $('cmCancel').addEventListener('click', function () { $('dlgCommit').close(); });
+    $('btnHelp').addEventListener('click', function () { $('dlgHelp').showModal(); });
+    $('helpClose').addEventListener('click', function () { $('dlgHelp').close(); });
+
+    // 搜索与过滤
+    $('q').addEventListener('input', function () { state.filter = this.value.trim().toLowerCase(); applyFilter(); });
+    $('onlyDirty').addEventListener('change', function () { state.onlyDirty = this.checked; applyFilter(); });
+
+    // 侧栏目录点击（平滑滚动）
+    $('nav').addEventListener('click', function (e) {
+      var a = e.target.closest('a[data-gid]'); if (!a) return;
+      e.preventDefault();
+      var card = document.getElementById('card-' + a.getAttribute('data-gid'));
+      if (!card) return;
+      if (card.classList.contains('collapsed')) {
+        card.classList.remove('collapsed');
+        var fb = card.querySelector('.foldbtn'); if (fb) fb.textContent = '▾';
+      }
+      card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    window.addEventListener('beforeunload', function (e) {
+      if (dirtyCount() > 0) { e.preventDefault(); e.returnValue = ''; }
+    });
+
+    bindEditor();
+  }
+
+  function init() {
+    EMPTY_HTML = $('editor').innerHTML;
+    loadOauth();
+    bind();
+    loadCfg();
+    refreshChrome();
+    if (inPreviewPanel()) {
+      $('envNotice').style.display = '';
+    }
+    // 有记住的 Token 时自动连接（预览面板里不必白试）
+    if (state.cfg.token && !inPreviewPanel()) {
+      connect(true).catch(function () { });
+    } else if (inPreviewPanel()) {
+      setStatus('预览面板中无法连接 GitHub：请先在 Chrome / Edge 里直接打开本文件；或切到「本地文件」模式');
+    } else {
+      setStatus('请粘贴一次 Token 并连接（可点「创建 Token ↗」一键预填），或切到「本地文件」直接选 index.html');
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+
+</script>
+</body>
+</html>
