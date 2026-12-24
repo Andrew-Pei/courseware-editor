@@ -1,5 +1,5 @@
 /*
- * 课件文字编辑器 · 核心（解析 / 回写 / 校验）
+ * 课件编辑器 · 核心（解析 / 回写 / 校验）
  * 浏览器与 Node 通用：window.CWCore 或 module.exports
  *
  * 设计原则：只替换被修改的文字片段，其余字节原样保留（不整文件重排、不 eval 课件脚本）。
@@ -406,10 +406,22 @@
       if (s.tag === 'optgroup') return '选项组';
       if (s.tag === 'h1' || s.tag === 'h2' || s.tag === 'h3' || s.tag === 'h4') return '标题';
       if (s.tag === 'title') return '页面标题';
+      // 卡片里的粗体 / 强调：当作小标题（div.part > b、label.opt > b）
+      if (s.tag === 'b' || s.tag === 'strong') {
+        for (var q = k - 1; q >= 0; q--) {
+          var pc = stack[q].cls || '';
+          if (pc.indexOf('part') >= 0) return '小标题';
+          if (pc.indexOf('opt') >= 0) return '选项';
+        }
+      }
       if (cls.indexOf('eyebrow') >= 0) return '眉标';
       if (/(^|\s)big(\s|$)/.test(cls)) return '大字';
       if (/(^|\s)cn(\s|$)/.test(cls)) return '说明';
       if (/(^|\s)sub(\s|$)/.test(cls)) return '副标题';
+      if (/(^|[\s_-])(tag|kicker)(\s|$)/.test(cls)) return '标签';
+      if (/(^|\s)(nm|name|ttl|title)(\s|$)/.test(cls)) return '名称';
+      if (/(^|\s)(cap|caption|figcap)(\s|$)/.test(cls)) return '说明';
+      if (/(^|\s)(txt|tx|desc)(\s|$)/.test(cls)) return '正文';
       if (cls.indexOf('cover-hint') >= 0 || /(^|\s)hud(\s|$)/.test(cls)) return '界面';
       if (cls.indexOf('opt') >= 0) return '选项';
       if (cls.indexOf('part') >= 0) return '卡片';
@@ -423,6 +435,145 @@
     }
     return '文字';
   }
+
+  /* ============================== HTML 节点树与内容块 ============================== */
+
+  // 这些标签视为行内格式 / 图形细节，不作为“块”（块 = 可整段新增 / 删除 / 复制 / 移动的单元）
+  var INLINE_TAGS = {
+    b: 1, em: 1, i: 1, strong: 1, span: 1, small: 1, sup: 1, sub: 1, br: 1, font: 1, code: 1,
+    kbd: 1, samp: 1, mark: 1, u: 1, s: 1, del: 1, ins: 1, abbr: 1, cite: 1, q: 1, time: 1, wbr: 1,
+    svg: 1, path: 1, circle: 1, rect: 1, line: 1, polyline: 1, polygon: 1, ellipse: 1, g: 1,
+    text: 1, tspan: 1, defs: 1, use: 1, clippath: 1, lineargradient: 1, radialgradient: 1,
+    stop: 1, pattern: 1, mask: 1, symbol: 1, filter: 1
+  };
+
+  var BLOCK_LABELS = {
+    article: '卡片', section: '板块', figure: '图块', figcaption: '图注', p: '段落', div: '块',
+    button: '按钮', input: '控件', select: '下拉框', textarea: '输入框', img: '图片', svg: '图形',
+    h1: '标题', h2: '标题', h3: '标题', h4: '标题', h5: '标题', h6: '标题',
+    ul: '列表', ol: '列表', li: '列表项', dl: '列表', table: '表格', thead: '表头', tbody: '表体',
+    tr: '表格行', td: '单元格', th: '表头格', pre: '说明框', blockquote: '引用', label: '选项卡',
+    a: '链接', header: '页眉', footer: '页脚', aside: '侧栏', hr: '分隔线', form: '表单',
+    nav: '导航', canvas: '画布', video: '视频', audio: '音频', iframe: '嵌入页', details: '折叠块',
+    summary: '折叠标题', option: '选项', optgroup: '选项组', main: '主区域'
+  };
+
+  /**
+   * 把一段 HTML 文本解析成节点树。所有位置都是 src 内的下标（相对坐标，不含文本/注释/脚本节点）。
+   * 元素节点：{tag, cls, id, attrs, start, openEnd, contentStart, contentEnd, end, closed, children, parent}
+   * 文本节点：{text:true, start, end, value, parent}（仅非空白文本；value 已解码 HTML 实体）
+   */
+  function buildHtmlTree(src) {
+    var events = scanFragment(src, 0, src.length);
+    var root = { tag: '#root', cls: '', id: '', attrs: {}, children: [], start: 0, openEnd: 0, contentStart: 0, contentEnd: src.length, end: src.length, closed: true, parent: null };
+    var stack = [root];
+    for (var k = 0; k < events.length; k++) {
+      var ev = events[k];
+      var top = stack[stack.length - 1];
+      if (ev.type === 'open') {
+        var node = { tag: ev.name, cls: ev.attrs['class'] || '', id: ev.attrs['id'] || '', attrs: ev.attrs, start: ev.i, openEnd: ev.j, contentStart: ev.j, children: [], parent: top, closed: false };
+        top.children.push(node);
+        if (!VOID_TAGS[ev.name] && !ev.selfClose) stack.push(node);
+        else { node.contentEnd = ev.j; node.end = ev.j; node.closed = true; node.leaf = true; }
+      } else if (ev.type === 'close') {
+        for (var s = stack.length - 1; s > 0; s--) {
+          if (stack[s].tag === ev.name) {
+            var n = stack[s];
+            n.contentEnd = ev.i; n.end = ev.j; n.closed = true;
+            stack.length = s;
+            break;
+          }
+        }
+      } else if (ev.type === 'text') {
+        top.children.push({ text: true, start: ev.i, end: ev.j, value: ev.value, parent: top });
+      }
+    }
+    return root;
+  }
+
+  function isBlockNode(node) { return !!(node && !node.text && node.tag && !INLINE_TAGS[node.tag]); }
+  function blockChildren(node) {
+    var out = [];
+    for (var i = 0; i < node.children.length; i++) if (isBlockNode(node.children[i])) out.push(node.children[i]);
+    return out;
+  }
+  function nodeDesc(node) { return node.tag + (node.cls ? '.' + node.cls.trim().split(/\s+/).join('.') : ''); }
+
+  /** 区域的“主容器”：沿“唯一块子元素”链下钻，取最后一个仍有块子元素的节点；区域有多个顶层元素时以区域根为虚拟容器 */
+  function primaryBlockContainer(rootNode) {
+    var tops = [];
+    for (var i = 0; i < rootNode.children.length; i++) if (!rootNode.children[i].text) tops.push(rootNode.children[i]);
+    if (tops.length >= 2) return rootNode;
+    if (tops.length !== 1) return null;
+    var cur = tops[0], best = null;
+    while (cur) {
+      if (!cur.closed) return null;
+      var bk = blockChildren(cur);
+      if (bk.length >= 1) best = cur;
+      if (bk.length === 1) cur = bk[0]; else break;
+    }
+    return best;
+  }
+
+  /** 某个块内部的“子容器”：穿过唯一块子元素链，找到第一个拥有 ≥2 个块子元素的节点 */
+  function subBlockContainer(node) {
+    var cur = node;
+    while (true) {
+      if (!cur || cur.text || !cur.closed) return null;
+      var bk = blockChildren(cur);
+      if (bk.length === 1) { cur = bk[0]; continue; }
+      return bk.length >= 2 ? cur : null;
+    }
+  }
+
+  /** 收集节点内部的全部非空文本段（带上下文标签），顺序与 scanFragment 的 text 事件一致 */
+  function collectTexts(node, isVirtualRoot) {
+    var out = [];
+    (function walk(n, stack) {
+      for (var i = 0; i < n.children.length; i++) {
+        var c = n.children[i];
+        if (c.text) {
+          if (/\S/.test(c.value)) out.push({ value: c.value, label: ctxLabelOf(stack.slice()) });
+        } else {
+          stack.push({ tag: c.tag, cls: c.cls || '' });
+          walk(c, stack);
+          stack.pop();
+        }
+      }
+    })(node, isVirtualRoot ? [] : [{ tag: node.tag, cls: node.cls || '' }]);
+    return out;
+  }
+
+  /**
+   * 按“模板块 + 新文字”生成块内容（解码后的 HTML 文本）。
+   * texts 与模板块可见文本段一一对应：未改的段保留原始写法（含 HTML 实体），改过的按纯文本转义写入，空串删除该段。
+   */
+  function replaceHtmlTexts(dec, texts) {
+    if (!texts || !texts.length) return dec;
+    var events = scanFragment(dec, 0, dec.length);
+    var out = '', last = 0, k = 0;
+    for (var i = 0; i < events.length; i++) {
+      var ev = events[i];
+      if (ev.type !== 'text') continue;
+      var nv = k < texts.length ? texts[k] : undefined;
+      k++;
+      if (nv === undefined || nv === null) continue;
+      nv = String(nv);
+      if (nv === ev.value) continue;
+      out += dec.slice(last, ev.i) + (nv === '' ? '' : escapeHtmlText(nv));
+      last = ev.j;
+    }
+    out += dec.slice(last);
+    return out;
+  }
+
+  // “新增一段”的空白模板（非 HTML 容器用 __para）
+  var BLANK_DEFS = {
+    '__p': { label: '空白段落 <p>', fields: ['正文'], html: function (t) { return '<p>' + escapeHtmlText(t[0] || '') + '</p>'; } },
+    '__h3': { label: '空白小标题 <h3>', fields: ['标题'], html: function (t) { return '<h3>' + escapeHtmlText(t[0] || '') + '</h3>'; } },
+    '__part': { label: '空白卡片 div.part', fields: ['小标题', '正文'], html: function (t) { return '<div class="part"><b>' + escapeHtmlText(t[0] || '') + '</b><span>' + escapeHtmlText(t[1] || '') + '</span></div>'; } },
+    '__para': { label: '新段落', fields: ['段落文字（可用 <em> 强调、<b> 加粗）'], html: function (t) { return String(t[0] || ''); } }
+  };
 
   /* ============================== 主解析 ============================== */
 
@@ -443,6 +594,153 @@
       g.slots.push(slot);
       slots.push(slot);
       return slot;
+    }
+
+    /* ---------- 内容块容器（增 / 删 / 复制 / 调序） ---------- */
+    var containers = [];
+    var containerSeq = 0, blockSeq = 0;
+    var htmlRegs = [];       // 需要做块分析的 HTML 字面量：{litIdx, group}
+    var BLOCK_MAX_DEPTH = 3;
+
+    function registerContainer(group, c) {
+      c.id = 'c' + (containerSeq++);
+      c.groupId = group.id;
+      c.blocks = c.blocks || [];
+      containers.push(c);
+      if (!group.containers) group.containers = [];
+      group.containers.push(c);
+      return c;
+    }
+    function newBlockId() { return 'b' + (blockSeq++); }
+
+    /** 由节点生成块记录；region: {js, base, text, bnd, quote, isTmpl} */
+    function makeBlock(doc, node, region, cid) {
+      var dec = region.text.slice(node.start, node.end);
+      var rawStart = region.js ? region.bnd[node.start] : region.base + node.start;
+      var rawEnd = region.js ? region.bnd[node.end] : region.base + node.end;
+      var texts = collectTexts(node, node.tag === '#root');
+      var preview = '';
+      for (var t = 0; t < texts.length; t++) preview += (t ? ' ' : '') + texts[t].value;
+      preview = preview.replace(/\s+/g, ' ').trim();
+      if (!preview) {
+        var at = node.attrs || {};
+        preview = String(at.alt || at['aria-label'] || at.value || at.placeholder || at.title || '').replace(/\s+/g, ' ').trim();
+      }
+      return {
+        id: newBlockId(), cid: cid, tag: node.tag, cls: node.cls || '',
+        kindLabel: BLOCK_LABELS[node.tag] || node.tag,
+        desc: nodeDesc(node), preview: preview.slice(0, 90),
+        texts: texts, rawStart: rawStart, rawEnd: rawEnd, dec: dec,
+        hasHole: dec.indexOf(HOLE) >= 0,
+        hasId: /\bid\s*=\s*["']/.test(dec),
+        hasHook: /data-act\s*=|data-item\s*=|data-i\s*=|onclick\s*=|oninput\s*=/.test(dec),
+        quote: region.quote || null, isTmpl: !!region.isTmpl
+      };
+    }
+
+    /** 对一个 HTML 区域（静态 section 或 JS 字面量）提取容器树；region: {js, base, text, bnd, quote, isTmpl, title} */
+    function addHtmlContainers(group, region) {
+      var tree = buildHtmlTree(region.text);
+      var primary = primaryBlockContainer(tree);
+      if (!primary) return;
+      (function add(node, depth) {
+        var nodes = blockChildren(node);
+        if (!nodes.length) return;
+        for (var q = 0; q < nodes.length; q++) if (!nodes[q].closed) return; // 有残缺块（拼接字符串等）则整个容器不收
+        var isVirtual = (node === tree);
+        var c = registerContainer(group, {
+          kind: 'html', isArray: false, depth: depth, js: !!region.js, quote: region.quote || null, isTmpl: !!region.isTmpl,
+          desc: isVirtual ? (region.title || '内容区') : nodeDesc(node),
+          tag: isVirtual ? '#root' : node.tag, cls: isVirtual ? '' : (node.cls || ''),
+          rawOpenEnd: region.js ? region.bnd[isVirtual ? 0 : node.contentStart] : region.base + (isVirtual ? 0 : node.contentStart)
+        });
+        for (var i = 0; i < nodes.length; i++) {
+          var b = makeBlock(doc, nodes[i], region, c.id);
+          b.idx = i;
+          c.blocks.push(b);
+        }
+        if (depth >= BLOCK_MAX_DEPTH) return;
+        for (var j = 0; j < nodes.length; j++) {
+          var sub = subBlockContainer(nodes[j]);
+          if (sub && sub !== node) add(sub, depth + 1);
+        }
+      })(primary, 0);
+    }
+
+    /** 数组型容器：brief 段落数组 / ctrls 字面量数组，每个元素是一块 */
+    function addArrayContainer(group, kind, desc, litIdxs) {
+      if (!litIdxs.length) return;
+      var firstTok = toks[litIdxs[0]];
+      var firstDec = decodeLiteral(doc, firstTok);
+      var c = registerContainer(group, {
+        kind: kind, isArray: true, depth: 0, js: true, desc: desc,
+        quote: firstDec.quote, isTmpl: firstTok.type === 'tmpl'
+      });
+      litIdxs.forEach(function (li, i) {
+        var tok = toks[li];
+        var dec = decodeLiteral(doc, tok);
+        var b = {
+          id: newBlockId(), cid: c.id, idx: i, tag: kind === 'brief' ? 'p' : 'div', cls: '',
+          kindLabel: kind === 'brief' ? '段落' : '控件块', desc: desc,
+          preview: '', texts: [], rawStart: tok.start, rawEnd: tok.end, dec: dec.text,
+          hasHole: dec.text.indexOf(HOLE) >= 0, hasId: false, hasHook: false,
+          quote: dec.quote, isTmpl: tok.type === 'tmpl'
+        };
+        if (kind === 'brief') {
+          b.preview = dec.text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
+          b.texts = [{ value: dec.text, label: '段落（可用 <em> 强调、<b> 加粗）' }];
+        } else {
+          b.texts = collectTexts(buildHtmlTree(dec.text), true);
+          var pv = '';
+          for (var t = 0; t < b.texts.length; t++) pv += (t ? ' ' : '') + b.texts[t].value;
+          b.preview = pv.replace(/\s+/g, ' ').trim().slice(0, 90);
+          b.hasId = /\bid\s*=\s*["']/.test(dec.text);
+          b.hasHook = /data-act\s*=|data-item\s*=|data-i\s*=|onclick\s*=|oninput\s*=/.test(dec.text);
+        }
+        c.blocks.push(b);
+      });
+      return c;
+    }
+
+    /** 静态 DOM 课件（没有 steps 的纯版面课件）：按 section 提取块；没有 section 时退回 body */
+    function addStaticBlockContainers() {
+      var tree = buildHtmlTree(doc);
+      var sections = [];
+      (function walk(n) {
+        for (var i = 0; i < n.children.length; i++) {
+          var c = n.children[i];
+          if (c.text) continue;
+          if (c.tag === 'section') sections.push(c); else walk(c);
+        }
+      })(tree);
+      var secGroups = groups.filter(function (g) { return g.kind === 'section'; });
+      if (sections.length && secGroups.length === sections.length) {
+        for (var i = 0; i < sections.length; i++) {
+          var s = sections[i];
+          if (!s.closed) continue;
+          addHtmlContainers(secGroups[i], {
+            js: false, base: s.start, text: doc.slice(s.start, s.end), quote: null, isTmpl: false, title: '页面'
+          });
+        }
+        return;
+      }
+      // 退回：整个 body 作为一个区域
+      var body = null;
+      (function find(n) {
+        for (var i = 0; i < n.children.length && !body; i++) {
+          var c = n.children[i];
+          if (c.text) continue;
+          if (c.tag === 'body') { body = c; return; }
+          find(c);
+        }
+      })(tree);
+      if (!body || !body.closed) return;
+      var g = secGroups[0];
+      if (!g) {
+        g = addGroup({ kind: 'misc', title: '页面内容', slots: [] });
+        for (var k = 0; k < groups.length; k++) { /* 保持顺序：把新组挪到 ui 组之前 */ }
+      }
+      addHtmlContainers(g, { js: false, base: body.start, text: doc.slice(body.start, body.end), quote: null, isTmpl: false, title: '页面内容' });
     }
 
     /* ---------- A. 静态 DOM 文字（全文扫描，跳过 script/style） ---------- */
@@ -552,9 +850,11 @@
     var main = pool[0];
     var meta = { engine: 'static', stationCount: 0, slots: slots.length };
     if (!main || main.body.length < 50) {
+      addStaticBlockContainers();
       finishGroups();
       meta.total = slots.length;
-      return { engine: 'static', groups: groups, slots: slots, meta: meta };
+      meta.containers = containers.length;
+      return { engine: 'static', groups: groups, slots: slots, meta: meta, containers: containers };
     }
 
     var scriptText = doc.slice(main.bodyStart, main.bodyEnd);
@@ -681,6 +981,7 @@
         return;
       }
       var events = scanFragment(dec.text, 0, dec.text.length);
+      htmlRegs.push({ litIdx: litIdx, group: group });
       var stack = [];
       for (var k = 0; k < events.length; k++) {
         var ev = events[k];
@@ -764,6 +1065,7 @@
       }
       if (toks[a].type === 'punct' && toks[a].value === '[' && mp[a] === b) {
         var lits = [];
+        var allLits = true;
         var k2 = a + 1;
         while (k2 < b) {
           var e = k2, d = 0;
@@ -775,9 +1077,10 @@
             e++;
           }
           if (e - k2 === 1 && (toks[k2].type === 'str' || toks[k2].type === 'tmpl')) lits.push(k2);
+          else allLits = false;
           k2 = e + 1;
         }
-        return { lits: lits, isArray: true };
+        return { lits: lits, isArray: true, allLits: allLits };
       }
       return { lits: [], isArray: false };
     }
@@ -866,6 +1169,8 @@
               rawStart: bd.bnd[0], rawEnd: bd.bnd[bd.text.length], value: bd.text
             });
           });
+          // 数组形态的引导语（逐段渲染）：每段可新增 / 删除 / 复制 / 调序
+          if (bs.isArray && bs.allLits) addArrayContainer(g, 'brief', '引导语段落', bs.lits);
         }
       }
       // 交互区 ctrls
@@ -874,6 +1179,8 @@
         var ctrlsStart = pmap.ctrls.startIdx, ctrlsEnd = pmap.ctrls.endIdx;
         if (cs && cs.lits.length) {
           cs.lits.forEach(function (li) { addHtmlLiteralSlots(g, li, '', '控件文字'); });
+          // 数组形态的控件区（每个元素一个 HTML 片段）：每块可新增 / 删除 / 复制 / 调序
+          if (cs.isArray && cs.allLits) addArrayContainer(g, 'ctrlsarr', '控件块', cs.lits);
         }
         // 间接文案：ctrls 里调用的辅助函数
         var calls = findCalls(pmap.ctrls.startIdx, pmap.ctrls.endIdx);
@@ -969,6 +1276,23 @@
       });
     }
 
+    /* ---------- 内容块容器：静态课件按 section；交互课件按 ctrls / 辅助函数的 HTML 字面量 ---------- */
+    if (!stationObjs.length) {
+      addStaticBlockContainers();
+    } else {
+      var seenReg = {};
+      htmlRegs.forEach(function (rg) {
+        if (seenReg[rg.litIdx]) return;
+        seenReg[rg.litIdx] = 1;
+        var tok = toks[rg.litIdx];
+        if (!tok) return;
+        var dec;
+        try { dec = decodeLiteral(doc, tok); } catch (e) { return; }
+        if (!/<[a-zA-Z]/.test(dec.text)) return;
+        addHtmlContainers(rg.group, { js: true, bnd: dec.bnd, text: dec.text, quote: dec.quote, isTmpl: tok.type === 'tmpl', title: '控件区' });
+      });
+    }
+
     function finishGroups() {
       // 排序：静态组 → 目录 → 站 → 其他；ui 组永远最后
       var order = { head: 0, section: 1, nav: 2, station: 3, misc: 4, other: 5, ui: 9 };
@@ -981,7 +1305,11 @@
     meta.engine = stationObjs.length ? 'steps' : 'static';
     meta.stationCount = stationObjs.length;
     meta.total = slots.length;
-    return { engine: meta.engine, groups: groups, slots: slots, meta: meta };
+    var blockTotal = 0;
+    containers.forEach(function (c) { blockTotal += c.blocks.length; });
+    meta.containers = containers.length;
+    meta.blocks = blockTotal;
+    return { engine: meta.engine, groups: groups, slots: slots, meta: meta, containers: containers };
   }
 
   /* ============================== 回写 ============================== */
@@ -1001,7 +1329,7 @@
    * edits: { slotId: newValue }
    * 返回新的整份 HTML（未修改的槽位一字节不动）
    */
-  function applyEdits(doc, slots, edits) {
+  function editChanges(slots, edits) {
     var changes = [];
     for (var i = 0; i < slots.length; i++) {
       var s = slots[i];
@@ -1009,15 +1337,142 @@
       var nv = edits[s.id];
       if (nv === undefined || nv === null) continue;
       if (String(nv) === s.value) continue;
-      changes.push({ s: s, raw: encodeSlot(s, nv) });
+      changes.push({ start: s.rawStart, end: s.rawEnd, text: encodeSlot(s, nv) });
     }
-    changes.sort(function (a, b) { return b.s.rawStart - a.s.rawStart; });
+    return changes;
+  }
+
+  /** 应用一组互不重叠的替换（{start, end, text}；start===end 表示插入），其余字节原样保留 */
+  function applyChanges(doc, changes) {
+    changes = changes.slice().sort(function (a, b) { return b.start - a.start || b.end - a.end; });
     var out = doc;
     for (var k = 0; k < changes.length; k++) {
       var c = changes[k];
-      out = out.slice(0, c.s.rawStart) + c.raw + out.slice(c.s.rawEnd);
+      out = out.slice(0, c.start) + c.text + out.slice(c.end);
     }
     return out;
+  }
+
+  function applyEdits(doc, slots, edits) {
+    return applyChanges(doc, editChanges(slots, edits));
+  }
+
+  /* ============================== 内容块操作（增 / 删 / 复制 / 调序） ============================== */
+
+  function containerById(parsed, cid) {
+    var cs = (parsed && parsed.containers) || [];
+    for (var i = 0; i < cs.length; i++) if (cs[i].id === cid) return cs[i];
+    return null;
+  }
+  function blockById(parsed, bid) {
+    var cs = (parsed && parsed.containers) || [];
+    for (var i = 0; i < cs.length; i++) {
+      var bs = cs[i].blocks;
+      for (var k = 0; k < bs.length; k++) if (bs[k].id === bid) return bs[k];
+    }
+    return null;
+  }
+
+  /**
+   * 计算一次结构操作对应的源码替换（作用在 parsed 所对应的 doc 上）。
+   * op: {type:'move', blockId, dir:-1|1} | {type:'remove', blockId} | {type:'duplicate', blockId}
+   *   | {type:'insert', cid, afterId?, raw}
+   * 返回 {changes:[{start,end,text}], label}；无法执行时抛 Error。
+   */
+  function planBlockOp(doc, parsed, op) {
+    var b = op.blockId ? blockById(parsed, op.blockId) : null;
+    var c = op.cid ? containerById(parsed, op.cid) : (b ? containerById(parsed, b.cid) : null);
+    if (!c) throw new Error('找不到要操作的内容块（请刷新页面后重试）');
+    var list = c.blocks;
+    var isArr = !!c.isArray;
+    var idx = b ? list.indexOf(b) : -1;
+    function raw(blk) { return doc.slice(blk.rawStart, blk.rawEnd); }
+    function interBefore(i) {
+      var prevEnd = i > 0 ? list[i - 1].rawEnd : c.rawOpenEnd;
+      return doc.slice(prevEnd, list[i].rawStart);
+    }
+    function wsSep(i) {
+      var t = interBefore(i);
+      return /^\s*$/.test(t) ? t : '';
+    }
+
+    if (op.type === 'move') {
+      var dir = op.dir === -1 ? -1 : 1;
+      var j = idx + dir;
+      if (idx < 0) throw new Error('找不到要移动的块');
+      if (j < 0 || j >= list.length) throw new Error(dir < 0 ? '已经在最前面了' : '已经在最后面了');
+      var a = Math.min(idx, j), b2 = a + 1;
+      var A = list[a], B = list[b2];
+      var inter = doc.slice(A.rawEnd, B.rawStart);
+      return { changes: [{ start: A.rawStart, end: B.rawEnd, text: raw(B) + inter + raw(A) }], label: dir < 0 ? '上移' : '下移' };
+    }
+    if (op.type === 'remove') {
+      if (idx < 0) throw new Error('找不到要删除的块');
+      var ch;
+      if (isArr) {
+        if (list.length === 1) ch = { start: list[0].rawStart, end: list[0].rawEnd, text: '' };
+        else if (idx < list.length - 1) ch = { start: list[idx].rawStart, end: list[idx + 1].rawStart, text: '' };
+        else ch = { start: list[idx - 1].rawEnd, end: list[idx].rawEnd, text: '' };
+      } else {
+        var ib = interBefore(idx);
+        if (idx > 0) {
+          ch = /^\s*$/.test(ib) ? { start: list[idx - 1].rawEnd, end: list[idx].rawEnd, text: '' }
+            : { start: list[idx].rawStart, end: list[idx].rawEnd, text: '' };
+        } else {
+          ch = /^\s*$/.test(ib) ? { start: c.rawOpenEnd, end: list[0].rawEnd, text: '' }
+            : { start: list[0].rawStart, end: list[0].rawEnd, text: '' };
+        }
+      }
+      return { changes: [ch], label: '删除' };
+    }
+    if (op.type === 'duplicate') {
+      if (idx < 0) throw new Error('找不到要复制的块');
+      var sep = isArr ? ', ' : wsSep(idx);
+      return { changes: [{ start: b.rawEnd, end: b.rawEnd, text: sep + raw(b) }], label: '复制' };
+    }
+    if (op.type === 'insert') {
+      if (typeof op.raw !== 'string' || !op.raw) throw new Error('没有可插入的内容');
+      var after = op.afterId ? blockById(parsed, op.afterId) : null;
+      var pos, sepI;
+      if (after) {
+        if (after.cid !== c.id) throw new Error('插入位置不在这个容器里');
+        pos = after.rawEnd; sepI = list.indexOf(after);
+      } else {
+        pos = list[list.length - 1].rawEnd; sepI = list.length - 1;
+      }
+      var sep2 = isArr ? ', ' : wsSep(sepI);
+      return { changes: [{ start: pos, end: pos, text: sep2 + op.raw }], label: '新增' };
+    }
+    throw new Error('不支持的操作：' + op.type);
+  }
+
+  /**
+   * 生成“新增一段”要插入的源码片段（已按容器类型完成 JS 转义 / HTML 转义）。
+   * tplId: 空 / '__p' / '__h3' / '__part' / '__para'（空白模板），或某个现有块的 id（仿照它，按 texts 替换其中的文字段）
+   * 注意：数组型容器（brief / ctrls 数组）里的每一块是“一个完整 JS 字面量”，需要带上引号 / 反引号；
+   *       而 HTML 容器（哪怕位于模板字符串内部）插入的是 HTML 片段，只转义、不再包引号。
+   */
+  function buildInsertRaw(parsed, cid, tplId, texts) {
+    texts = texts || [];
+    var c = containerById(parsed, cid);
+    if (!c) throw new Error('找不到要插入的容器');
+    var quote = c.quote || '"';
+    function wrap(s) { return quote === '`' ? '`' + s + '`' : quote + s + quote; }
+    if (c.kind === 'brief') {
+      var t0 = escapeForJs(String(texts[0] == null ? '' : texts[0]), quote);
+      return wrap(t0);
+    }
+    var dec;
+    if (tplId && BLANK_DEFS[tplId]) dec = BLANK_DEFS[tplId].html(texts);
+    else {
+      var tpl = tplId ? blockById(parsed, tplId) : null;
+      if (!tpl) throw new Error('找不到样式模板');
+      if (tpl.cid !== cid) throw new Error('模板不属于这个容器');
+      dec = replaceHtmlTexts(tpl.dec, texts);
+    }
+    if (!c.js) return dec;
+    var esc = escapeForJs(dec, quote);
+    return c.isArray ? wrap(esc) : esc;
   }
 
   /* ============================== 校验 ============================== */
@@ -1052,6 +1507,13 @@
     parseCourseware: parseCourseware,
     applyEdits: applyEdits,
     encodeSlot: encodeSlot,
-    syntaxCheck: syntaxCheck
+    syntaxCheck: syntaxCheck,
+    editChanges: editChanges,
+    applyChanges: applyChanges,
+    containerById: containerById,
+    blockById: blockById,
+    planBlockOp: planBlockOp,
+    buildInsertRaw: buildInsertRaw,
+    BLANK_DEFS: BLANK_DEFS
   };
 });

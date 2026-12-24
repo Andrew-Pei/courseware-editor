@@ -1,4 +1,4 @@
-/* 课件文字编辑器 · 界面逻辑 */
+/* 课件编辑器 · 界面逻辑 */
 (function () {
   'use strict';
   var CORE = window.CWCore;
@@ -14,9 +14,10 @@
     connected: false,
     files: [],
     titles: {},
-    path: '', dir: '', sha: '', doc: '', parsed: null,
+    path: '', dir: '', sha: '', doc: '', origDoc: '', parsed: null,
     isGithub: false, localName: '',
-    edits: {},
+    edits: {}, structN: 0, bakedN: 0,
+    openBlocks: {},
     filter: '', onlyDirty: false,
     slotById: {}
   };
@@ -76,10 +77,12 @@
     return slot.value;
   }
   function getVal(slot) { return hasEdit(slot.id) ? state.edits[slot.id] : baseVal(slot); }
-  function dirtyCount() { return Object.keys(state.edits).length; }
+  function editCount() { return Object.keys(state.edits).length; }
+  /* 已改处数 = 尚未写回的文字改动 + 已写回文档的块操作次数 + 已随块操作一起写回的文字改动 */
+  function dirtyCount() { return editCount() + state.structN + state.bakedN; }
   function visibleGroups() {
     if (!state.parsed) return [];
-    return state.parsed.groups.filter(function (g) { return g.slots.length > 0; });
+    return state.parsed.groups.filter(function (g) { return g.slots.length > 0 || (g.containers && g.containers.length > 0); });
   }
 
   /* ============================== 渲染：结构树与编辑区 ============================== */
@@ -146,6 +149,58 @@
     return slot.kind === 'htmltext' || slot.kind === 'attr' ||
       (slot.kind === 'text' && slot.ctx !== 't') || slot.kind === 'raw';
   }
+
+  /* ---------- 内容块（增 / 删 / 复制 / 调序）面板 ---------- */
+  function containerLabel(c) {
+    if (c.kind === 'brief') return '引导语段落（每段是一个字符串）';
+    if (c.kind === 'ctrlsarr') return '控件块（每个元素是一段 HTML）';
+    return (c.desc || '内容区') + (c.depth ? ' · 第 ' + (c.depth + 1) + ' 层' : '');
+  }
+  function blockItemHtml(b, i, n) {
+    var pv = b.preview ? esc(b.preview) : '<span class="bdim">（无文字内容）</span>';
+    var tags = '';
+    if (b.hasHook) tags += '<span class="bbadge hook" title="含 data-act / data-i / onclick 等交互标记，删除或复制后请检查对应交互是否仍正常">交互</span>';
+    if (b.hasId) tags += '<span class="bbadge bid" title="含 id 属性，脚本可能引用它；删除或复制后请检查">id</span>';
+    if (b.hasHole) tags += '<span class="bbadge hole" title="含 ${…} 动态片段；以它为模板新增时会按普通文字保留，不再随参数变化">${}</span>';
+    return '<li class="blk" data-bid="' + b.id + '" data-cid="' + b.cid + '">' +
+      '<span class="bn">' + (i + 1) + '</span>' +
+      '<span class="btag" title="' + escAttr(b.desc) + '">' + esc(b.kindLabel) + '</span>' +
+      '<span class="bp" title="' + escAttr(b.desc + (b.preview ? ' · ' + b.preview : '')) + '">' + pv + '</span>' +
+      tags +
+      '<span class="bops">' +
+      '<button class="bop" data-bop="up" data-bid="' + b.id + '"' + (i === 0 ? ' disabled' : '') + ' title="上移一位">↑</button>' +
+      '<button class="bop" data-bop="down" data-bid="' + b.id + '"' + (i === n - 1 ? ' disabled' : '') + ' title="下移一位">↓</button>' +
+      '<button class="bop" data-bop="dup" data-bid="' + b.id + '" title="在它后面复制一份相同的块">复制</button>' +
+      '<button class="bop" data-bop="add" data-bid="' + b.id + '" title="在它后面新增一块（可仿照它的样式）">＋</button>' +
+      '<button class="bop del" data-bop="del" data-bid="' + b.id + '" title="删除这一块">删除</button>' +
+      '</span></li>';
+  }
+  function containerHtml(c) {
+    var n = c.blocks.length;
+    var h = '<div class="bcont"' + (c.depth ? ' style="margin-left:' + Math.min(c.depth, 3) * 14 + 'px"' : '') + '>' +
+      '<div class="bcont-head">' +
+      '<span class="bdesc" title="' + escAttr(c.desc) + '">' + esc(containerLabel(c)) + '</span>' +
+      '<span class="bcount">' + n + ' 块</span>' +
+      '<button class="badd" data-blk-add="' + c.id + '" title="在这个容器的末尾新增一块">＋ 新增一块</button>' +
+      '</div><ol class="blist">';
+    for (var i = 0; i < n; i++) h += blockItemHtml(c.blocks[i], i, n);
+    return h + '</ol></div>';
+  }
+  function buildBlockPanelHtml(g) {
+    var cs = (g.containers || []).filter(function (c) { return c.blocks && c.blocks.length; });
+    if (!cs.length) return '';
+    var total = 0; cs.forEach(function (c) { total += c.blocks.length; });
+    var open = !!state.openBlocks[g.id];
+    var out = '<div class="blockbar">' +
+      '<button class="blktoggle" data-blk-toggle="' + g.id + '" title="展开后可以新增 / 删除 / 复制 / 上下调序内容块（段落、卡片、图片、按钮等）">' +
+      '<span class="bar">' + (open ? '▾' : '▸') + '</span>内容块 · ' + total + ' 块' +
+      '<span class="bsub">可新增 / 删除 / 复制 / 调序</span></button></div>';
+    if (!open) return out;
+    out += '<div class="blocks">';
+    cs.forEach(function (c) { out += containerHtml(c); });
+    out += '</div>';
+    return out;
+  }
   function buildEditorHTML() {
     var out = '';
     visibleGroups().forEach(function (g) {
@@ -158,7 +213,8 @@
         '<button class="foldbtn" data-fold="' + g.id + '" title="收起 / 展开">' + (g.collapsed ? '▸' : '▾') + '</button>' +
         '</div>' +
         (g.note ? '<div class="card-note">' + esc(g.note) + '</div>' : '') +
-        '<div class="card-body">' + g.slots.map(function (s) { return isCompactKind(s) ? buildCompactFieldHtml(s) : buildFieldHtml(s); }).join('') + '</div>' +
+        '<div class="card-body">' + g.slots.map(function (s) { return isCompactKind(s) ? buildCompactFieldHtml(s) : buildFieldHtml(s); }).join('') +
+        buildBlockPanelHtml(g) + '</div>' +
         '</section>';
     });
     return out;
@@ -266,14 +322,25 @@
   function draftKey() {
     if (!state.parsed) return '';
     if (state.isGithub) return 'gh:' + state.cfg.owner + '/' + state.cfg.repo + '@' + state.cfg.branch + ':' + state.path;
-    return 'local:' + state.localName + ':' + state.doc.length;
+    return 'local:' + state.localName + ':' + state.origDoc.length;
   }
   function saveDraft() {
     var key = draftKey(); if (!key) return;
     var n = dirtyCount();
     try {
       if (!n) { localStorage.removeItem(LS_DRAFT); return; }
-      localStorage.setItem(LS_DRAFT, JSON.stringify({ key: key, edits: state.edits, ts: Date.now() }));
+      var sd = {
+        key: key, edits: state.edits,
+        doc: state.doc !== state.origDoc ? state.doc : '',
+        structN: state.structN, bakedN: state.bakedN, ts: Date.now()
+      };
+      try { localStorage.setItem(LS_DRAFT, JSON.stringify(sd)); }
+      catch (e1) {
+        // 含块操作后的整份文档可能超出本地存储配额：退而只存文字改动
+        if (!sd.doc) throw e1;
+        sd.doc = ''; sd.structN = 0; sd.bakedN = 0;
+        localStorage.setItem(LS_DRAFT, JSON.stringify(sd));
+      }
     } catch (e) { /* 忽略存储配额错误 */ }
   }
   function clearDraft() { try { localStorage.removeItem(LS_DRAFT); } catch (e) { } }
@@ -298,7 +365,181 @@
 
   function buildDoc() {
     if (!state.parsed || !dirtyCount()) return state.doc;
+    if (!editCount()) return state.doc;
     return CORE.applyEdits(state.doc, state.parsed.slots, state.edits);
+  }
+
+  /* ============================== 内容块操作 ============================== */
+  function containerOfGroup(cid) {
+    var c = CORE.containerById(state.parsed, cid);
+    return c ? c.groupId : '';
+  }
+  /**
+   * 应用一次结构操作（上移 / 下移 / 复制 / 删除 / 新增）。
+   * 管线：先把未写回的文字改动烘焙进 state.doc → 在当前文档上规划块操作 → 校验语法 → 重新解析 → 重绘。
+   * 结构操作直接改写 state.doc（不再是单纯的文字替换），所以统一计入改动数，撤销走「撤销全部」。
+   */
+  function applyStructOp(op) {
+    if (!state.parsed) return false;
+    var gid = '';
+    if (op.cid) gid = containerOfGroup(op.cid);
+    if (!gid && op.blockId) {
+      var bb = CORE.blockById(state.parsed, op.blockId);
+      if (bb) gid = containerOfGroup(bb.cid);
+    }
+    var scrollY = window.scrollY || window.pageYOffset || 0;
+    var ec = editCount();
+    var cur = ec ? CORE.applyEdits(state.doc, state.parsed.slots, state.edits) : state.doc;
+    var parsedCur = ec ? CORE.parseCourseware(cur) : state.parsed;
+    var plan, next;
+    try {
+      plan = CORE.planBlockOp(cur, parsedCur, op);
+      next = CORE.applyChanges(cur, plan.changes);
+    } catch (e) {
+      toast((e && e.message) || '操作失败', 'err');
+      return false;
+    }
+    var nextParsed;
+    try {
+      nextParsed = CORE.parseCourseware(next);
+    } catch (e) {
+      toast('操作后的页面无法解析，已取消：' + ((e && e.message) || ''), 'err');
+      return false;
+    }
+    var sc = CORE.syntaxCheck(next);
+    if (!sc.ok) {
+      toast('这个操作会破坏脚本语法，已取消：' + (sc.message || ''), 'err');
+      return false;
+    }
+    state.bakedN += ec;
+    state.edits = {};
+    state.doc = next;
+    state.parsed = nextParsed;
+    state.structN += 1;
+    if (gid) state.openBlocks[gid] = true;
+    renderAll();
+    if (scrollY) window.scrollTo(0, scrollY);
+    clearTimeout(validateTimer);
+    clearTimeout(draftTimer);
+    setStatus(plan.label + '成功 · 共 ' + dirtyCount() + ' 处改动（内容块的改动可用「撤销全部」恢复整份文件）');
+    scheduleDraft();
+    runValidate();
+    return true;
+  }
+  function blockOp(type, bid) {
+    if (!state.parsed) return;
+    var b = CORE.blockById(state.parsed, bid);
+    if (!b) { toast('找不到这一块，请重新打开课件后再试', 'err'); return; }
+    if (type === 'up' || type === 'down') {
+      applyStructOp({ type: 'move', blockId: bid, dir: type === 'up' ? -1 : 1 });
+    } else if (type === 'dup') {
+      applyStructOp({ type: 'duplicate', blockId: bid });
+    } else if (type === 'del') {
+      var warn = '';
+      if (b.hasHook) warn += '\n⚠ 这一块含交互标记（data-act / onclick 等），删除后对应的点击、拖拽或输入逻辑可能失效。';
+      if (b.hasId) warn += '\n⚠ 这一块含 id 属性，脚本可能通过 id 引用它，删除后可能影响交互。';
+      if (!window.confirm('确定删除第 ' + (b.idx + 1) + ' 块「' + (b.preview || b.desc) + '」？' + warn + '\n\n删除会立即写入待提交内容；点「撤销全部」可恢复整份文件。')) return;
+      applyStructOp({ type: 'remove', blockId: bid });
+    } else if (type === 'add') {
+      openInsertDialog(b.cid, bid);
+    }
+  }
+
+  /* ---------- “新增一块”对话框 ---------- */
+  var ins = null;
+  function insertTemplates(c) {
+    var opts = [];
+    c.blocks.forEach(function (b, i) {
+      var label = '仿照第 ' + (i + 1) + ' 块（' + b.desc + '）' + (b.preview ? ' · ' + b.preview.slice(0, 18) : ' · 原样复制');
+      opts.push({ value: b.id, label: label });
+    });
+    if (c.kind !== 'brief') {
+      Object.keys(CORE.BLANK_DEFS).forEach(function (k) { opts.push({ value: k, label: CORE.BLANK_DEFS[k].label }); });
+    }
+    return opts;
+  }
+  function insertFields(c, tplId) {
+    if (c.kind === 'brief') return [{ label: '段落内容（可用 <em> 强调、<b> 加粗）', value: '' }];
+    if (CORE.BLANK_DEFS[tplId]) return CORE.BLANK_DEFS[tplId].fields.map(function (f) { return { label: f, value: '' }; });
+    var b = CORE.blockById(state.parsed, tplId);
+    if (!b) return [];
+    return b.texts.map(function (t) { return { label: t.label, value: t.value }; });
+  }
+  function openInsertDialog(cid, afterId) {
+    var c = CORE.containerById(state.parsed, cid);
+    if (!c) { toast('找不到要插入的位置', 'err'); return; }
+    var tpls = insertTemplates(c);
+    ins = { cid: cid, afterId: afterId || '', tplId: tpls.length ? tpls[0].value : '', c: c };
+    renderInsertDialog();
+    $('dlgInsert').showModal();
+    setTimeout(function () {
+      var tas = $('inFields').querySelectorAll('textarea');
+      for (var i = 0; i < tas.length; i++) autoGrow(tas[i]);
+      if (tas.length) tas[0].focus();
+    }, 60);
+  }
+  function renderInsertDialog() {
+    if (!ins) return;
+    var c = ins.c;
+    var after = ins.afterId ? CORE.blockById(state.parsed, ins.afterId) : null;
+    var tpls = insertTemplates(c);
+    var html = '<div class="insmeta">容器：<b>' + esc(containerLabel(c)) + '</b>（共 ' + c.blocks.length + ' 块） · 位置：' +
+      (after ? '第 ' + (c.blocks.indexOf(after) + 1) + ' 块之后' : '末尾') + '</div>';
+    if (tpls.length) {
+      html += '<label class="insrow"><span>样式模板</span><select class="in" id="inTpl">' +
+        tpls.map(function (o) { return '<option value="' + escAttr(o.value) + '"' + (o.value === ins.tplId ? ' selected' : '') + '>' + esc(o.label) + '</option>'; }).join('') +
+        '</select></label>';
+    }
+    html += '<div id="inFields" class="infields"></div><div id="inWarn" class="inswarn"></div>';
+    $('inBody').innerHTML = html;
+    var tplSel = $('inTpl');
+    if (tplSel) tplSel.addEventListener('change', function () { ins.tplId = tplSel.value; renderInsertFields(); });
+    renderInsertFields();
+  }
+  function renderInsertFields() {
+    if (!ins) return;
+    var c = ins.c, tplId = ins.tplId;
+    var fs = insertFields(c, tplId);
+    var tplBlk = tplId && !CORE.BLANK_DEFS[tplId] ? CORE.blockById(state.parsed, tplId) : null;
+    var box = $('inFields');
+    if (!fs.length) {
+      box.innerHTML = '<div class="inshint">这一块不含可编辑文字，将按原样复制一份。</div>';
+    } else {
+      box.innerHTML = (tplBlk ? '<div class="inshint">已按模板块的文字预填，直接改文字即可；清空某一栏会删掉对应的文字。</div>' : '') +
+        fs.map(function (f, i) {
+          return '<label class="insfield"><span class="chip">' + esc(f.label) + '</span>' +
+            '<textarea class="in ta" data-ins-f="' + i + '" rows="2" spellcheck="false">' + esc(f.value) + '</textarea></label>';
+        }).join('');
+      var tas = box.querySelectorAll('textarea');
+      for (var k = 0; k < tas.length; k++) autoGrow(tas[k]);
+    }
+    var warn = '';
+    if (tplBlk) {
+      if (tplBlk.hasHole) warn += '⚠ 模板块含 ${…} 动态片段：插入后的新块里这部分会变成本字面文字，不再随参数变化。\n';
+      if (tplBlk.hasHook) warn += '⚠ 模板块含交互标记（data-act / onclick 等）：复制后可能与原块共用同一交互目标，请检查。\n';
+      if (tplBlk.hasId) warn += '⚠ 模板块含 id 属性：复制后会出现重复 id，建议插入后手动调整。\n';
+    }
+    $('inWarn').textContent = warn;
+    $('inLeft').textContent = '确认后会立即写入待提交内容';
+    $('inGo').disabled = false; $('inGo').textContent = '插入';
+  }
+  function doInsert() {
+    if (!ins) return;
+    var c = ins.c;
+    var tas = $('inFields').querySelectorAll('[data-ins-f]');
+    var texts = [];
+    for (var i = 0; i < tas.length; i++) texts.push(tas[i].value);
+    var tplId = c.kind === 'brief' ? '' : ins.tplId;
+    var raw;
+    try { raw = CORE.buildInsertRaw(state.parsed, ins.cid, tplId, texts); }
+    catch (e) { toast('生成内容失败：' + ((e && e.message) || e), 'err'); return; }
+    if (!raw || !raw.trim()) { toast('请先填写要新增的内容', 'err'); return; }
+    var op = { type: 'insert', cid: ins.cid, afterId: ins.afterId || null, raw: raw };
+    if (applyStructOp(op)) {
+      $('dlgInsert').close();
+      ins = null;
+      toast('已新增一块', 'ok');
+    }
   }
 
   /* 编辑器事件委托 */
@@ -343,6 +584,22 @@
     });
 
     ed.addEventListener('click', function (e) {
+      var bop = e.target.closest ? e.target.closest('[data-bop]') : null;
+      if (bop) {
+        if (!bop.disabled) blockOp(bop.getAttribute('data-bop'), bop.getAttribute('data-bid'));
+        return;
+      }
+      var badd = e.target.closest ? e.target.closest('[data-blk-add]') : null;
+      if (badd) { openInsertDialog(badd.getAttribute('data-blk-add'), ''); return; }
+      var btg = e.target.closest ? e.target.closest('[data-blk-toggle]') : null;
+      if (btg) {
+        var tgid = btg.getAttribute('data-blk-toggle');
+        state.openBlocks[tgid] = !state.openBlocks[tgid];
+        var sy = window.scrollY || window.pageYOffset || 0;
+        renderAll();
+        if (sy) window.scrollTo(0, sy);
+        return;
+      }
       var rt = e.target.closest ? e.target.closest('.rt') : null;
       if (rt) {
         var field = rt.closest('.field');
@@ -395,7 +652,7 @@
       var slot = state.slotById[row.getAttribute('data-sid')];
       if (!slot) continue;
       var ok = true;
-      if (state.onlyDirty && !hasEdit(slot.id)) ok = false;
+      if (state.onlyDirty && editCount() > 0 && !hasEdit(slot.id)) ok = false;
       if (ok && q) {
         var hay = (slot.label + ' ' + slot.ctx + ' ' + getVal(slot)).toLowerCase();
         if (hay.indexOf(q) < 0) ok = false;
@@ -431,7 +688,8 @@
       setStatus('解析失败');
       return;
     }
-    state.doc = opts.doc;
+    state.doc = doc;
+    state.origDoc = doc;
     state.path = opts.path || '';
     state.dir = opts.dir || '';
     state.sha = opts.sha || '';
@@ -439,22 +697,35 @@
     state.localName = opts.localName || '';
     state.parsed = parsed;
     state.edits = {};
+    state.structN = 0; state.bakedN = 0;
+    state.openBlocks = {};
     state.filter = ''; state.onlyDirty = false;
     $('q').value = ''; $('onlyDirty').checked = false;
 
-    // 草稿恢复
+    // 草稿恢复（文字改动，以及写入了块操作的整份文档）
     var key = draftKey();
     try {
       var rawDraft = localStorage.getItem(LS_DRAFT);
       if (rawDraft) {
         var d = JSON.parse(rawDraft);
-        if (d && d.key === key && d.edits) {
+        if (d && d.key === key) {
+          var restoreDoc = (d.doc && d.doc !== state.doc) ? d.doc : '';
+          var targetParsed = parsed;
+          if (restoreDoc) {
+            try { targetParsed = CORE.parseCourseware(restoreDoc); } catch (eR) { restoreDoc = ''; }
+          }
           var valid = {};
-          parsed.slots.forEach(function (s) {
+          if (d.edits) targetParsed.slots.forEach(function (s) {
             if (Object.prototype.hasOwnProperty.call(d.edits, s.id)) valid[s.id] = d.edits[s.id];
           });
-          var vn = Object.keys(valid).length;
+          var sn = restoreDoc ? Math.max(1, Number(d.structN) || 0) : 0;
+          var bn = restoreDoc ? (Number(d.bakedN) || 0) : 0;
+          var vn = Object.keys(valid).length + sn + bn;
           if (vn > 0 && window.confirm('检测到上次未提交的修改（' + vn + ' 处），是否恢复？')) {
+            if (restoreDoc) {
+              state.doc = restoreDoc; state.parsed = targetParsed;
+              state.structN = sn; state.bakedN = bn;
+            }
             state.edits = valid;
           } else if (vn > 0) {
             clearDraft();
@@ -465,7 +736,9 @@
 
     renderAll();
     updateFileMeta();
-    setStatus('已载入 · 共 ' + parsed.slots.length + ' 处可编辑文字' + (parsed.meta.stationCount ? ' · ' + parsed.meta.stationCount + ' 个页面/站' : ''));
+    setStatus('已载入 · 共 ' + parsed.slots.length + ' 处可编辑文字' +
+      (parsed.meta.blocks ? ' · ' + parsed.meta.blocks + ' 个内容块' : '') +
+      (parsed.meta.stationCount ? ' · ' + parsed.meta.stationCount + ' 个页面/站' : ''));
     window.scrollTo(0, 0);
     $('chipCheck').style.display = 'none';
     if (state.isGithub) {
@@ -479,7 +752,8 @@
     var name = state.isGithub ? state.path : state.localName;
     var dirLabel = state.isGithub ? (state.dir || '根目录') : '本地文件';
     var pages = state.isGithub ? pagesUrl() : '';
-    var html = '<b>' + esc(name) + '</b><span class="sep">·</span>' + p.slots.length + ' 处文字<span class="sep">·</span>' + fmtSize(state.doc.length) +
+    var html = '<b>' + esc(name) + '</b><span class="sep">·</span>' + p.slots.length + ' 处文字' +
+      (p.meta.blocks ? '<span class="sep">·</span>' + p.meta.blocks + ' 个内容块' : '') + '<span class="sep">·</span>' + fmtSize(state.doc.length) +
       (pages ? '<span class="sep">·</span><a href="' + escAttr(pages) + '" target="_blank" rel="noopener">线上页面 ↗</a>' : '');
     if (state.isGithub) $('fileMeta').innerHTML = html;
     else $('fileMetaLocal').innerHTML = html;
@@ -523,8 +797,13 @@
   }
   function doUndoAll() {
     if (!dirtyCount()) return;
-    if (!window.confirm('放弃全部 ' + dirtyCount() + ' 处修改？')) return;
+    var n = dirtyCount();
+    var hasStruct = (state.structN + state.bakedN) > 0;
+    if (!window.confirm('放弃全部 ' + n + ' 处修改' + (hasStruct ? '（包括已写入的新增 / 删除 / 复制 / 调序内容块）' : '') + '？')) return;
+    state.doc = state.origDoc;
+    try { state.parsed = CORE.parseCourseware(state.origDoc); } catch (e) { }
     state.edits = {};
+    state.structN = 0; state.bakedN = 0;
     clearDraft();
     renderAll();
     $('chipCheck').style.display = 'none';
@@ -602,7 +881,7 @@
     var owner = (($('fRepo').value || '').trim().split('/')[0] || state.cfg.owner || 'Andrew-Pei').replace(/[^A-Za-z0-9-]/g, '') || 'Andrew-Pei';
     $('lnkNewToken').href = 'https://github.com/settings/personal-access-tokens/new' +
       '?name=' + encodeURIComponent('courseware-editor') +
-      '&description=' + encodeURIComponent('课件文字编辑器：读写 scitech-edu 课件并提交') +
+      '&description=' + encodeURIComponent('课件编辑器：编辑单文件 HTML 课件并提交到 GitHub') +
       '&target_name=' + encodeURIComponent(owner) + '&expires_in=90&contents=write';
   }
   function importHashToken() {
@@ -778,7 +1057,7 @@
     var lines = [];
     if (inPreviewPanel()) {
       lines.push('你现在是在「内置预览面板」里打开本页面的，面板的安全策略（CSP）禁止访问 api.github.com，所以连不上 GitHub。');
-      lines.push('解决办法：请用 Chrome / Edge 直接打开本文件（双击 课件文字编辑器.html，或把它拖进浏览器窗口），再点「连接并列出课件」。');
+      lines.push('解决办法：请用 Chrome / Edge 直接打开本文件（双击 课件编辑器.html，或把它拖进浏览器窗口），再点「连接并列出课件」。');
       lines.push('在这里也可以先用「本地文件」模式改字并下载。');
     } else {
       lines.push('无法连接 api.github.com（' + (detail || '网络错误') + '）。请检查：');
@@ -882,11 +1161,12 @@
   /* ---------- 提交 ---------- */
   function openCommitDialog() {
     if (!state.parsed || !dirtyCount() || !state.isGithub) return;
-    var n = dirtyCount();
-    var defMsg = '更新课件文字：' + (state.dir || state.path) + '（' + n + ' 处）';
+    var n = dirtyCount(), ec = editCount(), scn = state.structN + state.bakedN;
+    var defMsg = '更新课件内容：' + (state.dir || state.path) + '（' + n + ' 处）';
     $('cmTitle').textContent = '提交到 GitHub';
     $('cmBody').innerHTML =
-      '<p>将把 <code>' + esc(state.path) + '</code> 的新版本直接提交到 <b>' + esc(state.cfg.branch) + '</b> 分支，共 <b>' + n + ' 处</b>文字改动。</p>' +
+      '<p>将把 <code>' + esc(state.path) + '</code> 的新版本直接提交到 <b>' + esc(state.cfg.branch) + '</b> 分支，共 <b>' + n + ' 处</b>改动' +
+      (scn ? '（文字 ' + ec + ' 处 + 内容块操作 ' + scn + ' 处）' : '') + '。</p>' +
       '<p>提交后 GitHub Pages 会自动重新部署（通常 1 分钟内生效）。</p>' +
       '<label style="display:block;color:var(--muted);font-size:12.5px">提交说明（Commit message）' +
       '<input class="in commitmsg" id="cmMsg" value="' + escAttr(defMsg) + '" spellcheck="false"></label>' +
@@ -899,7 +1179,7 @@
     setTimeout(function () { var el = $('cmMsg'); if (el) el.focus(); }, 50);
   }
   async function doCommit() {
-    var msg = ($('cmMsg') && $('cmMsg').value || '').trim() || '更新课件文字';
+    var msg = ($('cmMsg') && $('cmMsg').value || '').trim() || '更新课件内容';
     var html = buildDoc();
     var sc = CORE.syntaxCheck(html);
     if (!sc.ok) {
@@ -918,7 +1198,11 @@
       });
       state.sha = (data && data.content && data.content.sha) || state.sha;
       state.doc = html;
+      state.origDoc = html;
+      // 提交后的文件即新基线：重新解析，保证偏移量与最新 sha 一致
+      try { state.parsed = CORE.parseCourseware(html); } catch (eP) { }
       state.edits = {};
+      state.structN = 0; state.bakedN = 0;
       clearDraft();
       renderAll();
       $('chipCheck').style.display = 'none';
@@ -999,6 +1283,14 @@
     });
     $('cmGo').addEventListener('click', doCommit);
     $('cmCancel').addEventListener('click', function () { $('dlgCommit').close(); });
+    // 新增一块对话框
+    $('inGo').addEventListener('click', doInsert);
+    $('inCancel').addEventListener('click', function () { $('dlgInsert').close(); });
+    $('inClose').addEventListener('click', function () { $('dlgInsert').close(); });
+    $('dlgInsert').addEventListener('close', function () { ins = null; });
+    $('inBody').addEventListener('input', function (e) {
+      if (e.target && e.target.tagName === 'TEXTAREA') autoGrow(e.target);
+    });
     $('btnHelp').addEventListener('click', function () { $('dlgHelp').showModal(); });
     $('helpClose').addEventListener('click', function () { $('dlgHelp').close(); });
 

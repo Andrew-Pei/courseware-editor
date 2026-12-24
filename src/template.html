@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>课件文字编辑器 · 初一科技课互动课件</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230e1420'/%3E%3Crect x='6' y='6' width='52' height='52' rx='10' fill='none' stroke='%2337e2d5' stroke-width='3'/%3E%3Ctext x='32' y='45' font-size='36' font-weight='700' text-anchor='middle' fill='%2337e2d5' font-family='sans-serif'%3E%E5%AD%97%3C/text%3E%3C/svg%3E">
+<title>课件编辑器 · 单文件 HTML 课件内容编辑（改字 / 增删 / 调序）</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230e1420'/%3E%3Crect x='6' y='6' width='52' height='52' rx='10' fill='none' stroke='%2337e2d5' stroke-width='3'/%3E%3Ctext x='32' y='45' font-size='36' font-weight='700' text-anchor='middle' fill='%2337e2d5' font-family='sans-serif'%3E%E7%BC%96%3C/text%3E%3C/svg%3E">
 <style>
 /*__CSS__*/
 </style>
@@ -13,8 +13,8 @@
 
 <header class="topbar">
   <div class="brand">
-    <b>课件<i>文字</i>编辑器</b>
-    <small>改字 → 预览 → 一键提交 GitHub Pages</small>
+    <b>课件<i>编辑</i>器</b>
+    <small>改文字 · 增删 / 复制 / 调序内容块 → 预览 → 一键提交 GitHub Pages</small>
   </div>
   <div class="spacer"></div>
   <span class="chipstat" id="chipDirty">未修改</span>
@@ -55,7 +55,7 @@
 </div>
 
 <div class="envnotice" id="envNotice" style="display:none">
-  <b>⚠ 当前是在内置预览面板中打开的：</b>预览服务的安全策略（CSP）禁止页面访问 <code>api.github.com</code>，所以「连接 GitHub / 提交」会失败。这里可以先用「本地文件」模式改字并下载；<b>要连接和提交 GitHub，请用 Chrome / Edge 直接打开本文件</b>（双击 <code>课件文字编辑器.html</code>，或把它拖进浏览器窗口）。
+  <b>⚠ 当前是在内置预览面板中打开的：</b>预览服务的安全策略（CSP）禁止页面访问 <code>api.github.com</code>，所以「连接 GitHub / 提交」会失败。这里可以先用「本地文件」模式编辑并下载；<b>要连接和提交 GitHub，请用 Chrome / Edge 直接打开本文件</b>（双击 <code>课件编辑器.html</code>，或把它拖进浏览器窗口）。
 </div>
 
 <main class="main">
@@ -69,12 +69,12 @@
   </aside>
   <section class="editor" id="editor">
     <div class="empty" id="empty">
-      <h2>打开一份课件，开始改字</h2>
-      <p>支持本仓的「单文件互动课件」与「图文幻灯片」：标题、引导语、按钮 / 选项文字、答案、提示语都能改。</p>
+      <h2>打开一份课件，开始编辑</h2>
+      <p>适用于任何<b>单文件 HTML 课件</b>（不限学科、不限课型）：既能逐项改文字，也能像搭积木一样<b>新增 / 删除 / 复制 / 上下调序</b>内容块（段落、卡片、图片、按钮等）。</p>
       <div class="steps">
         <div><b>1 · 登录</b>粘贴一次 Token（点输入框旁的「创建 Token ↗」一键预填），浏览器会记住；配置好一键登录后也可直接点「用 GitHub 登录」</div>
-        <div><b>2 · 改字</b>逐站修改，右侧输入框所见即所得，<u>未改的文字一字节不动</u></div>
-        <div><b>3 · 提交</b>先「校验」「预览」，再一键提交到 main，GitHub Pages 自动更新</div>
+        <div><b>2 · 编辑</b>逐项改文字，右侧输入框所见即所得，<u>未改的文字一字节不动</u>；展开每张卡片底部的「内容块」可增删、复制、调序</div>
+        <div><b>3 · 提交</b>先「校验」「预览」，再一键提交到默认分支，GitHub Pages 自动更新</div>
       </div>
       <p style="margin-top:18px;font-size:12.5px;color:var(--dim)">登录一次就会被浏览器记住，下次打开自动连上。第一次用？点右上角 <b>?</b> 看图文步骤。</p>
     </div>
@@ -99,40 +99,56 @@
   </div>
 </dialog>
 
+<!-- 新增一块 -->
+<dialog id="dlgInsert" style="max-width:640px">
+  <div class="dlg-head"><h3 id="inTitle">新增一块</h3><button class="btn sm ghost" id="inClose">关闭</button></div>
+  <div class="dlg-body" id="inBody"></div>
+  <div class="dlg-foot">
+    <span class="left" id="inLeft">确认后会立即写入待提交内容</span>
+    <button class="btn" id="inCancel">取消</button>
+    <button class="btn primary" id="inGo">插入</button>
+  </div>
+</dialog>
+
 <!-- 帮助 -->
 <dialog id="dlgHelp">
   <div class="dlg-head"><h3>使用说明</h3><button class="btn sm ghost" id="helpClose">关闭</button></div>
   <div class="dlg-body">
     <h4>一、这个工具能改什么</h4>
+    <p>适用于任何<b>单文件 HTML 课件</b>（不限于科技课）：能自动识别「steps 数据驱动」和「静态 DOM 图文」两类结构，其他学科的同类单文件课件也能直接打开。</p>
     <ul>
       <li><b>每站的标题、目录标签、引导语、答案揭示</b>：逐项输入框修改；引导语支持「强调（青色）/ 加粗」两种格式。</li>
       <li><b>交互区文字</b>：按钮、选项卡片、滑块标签、表格表头等（自动从页面控件里抽取每段文字）。</li>
       <li><b>封面 / 结束页 / 浏览器标题 / 目录名称</b>。</li>
       <li><b>其他脚本文案</b>（折叠在最后）：提示语、反馈语、练习题题干与选项等散落在脚本里的文字，可用搜索框定位。</li>
+      <li><b>内容块增删与调序</b>：每张卡片底部有「内容块」折叠条，展开后按容器列出这一页的全部内容块（标题、段落、卡片、图片、按钮……），可以 <b>↑ 上移 / ↓ 下移 / 复制 / 删除 / ＋ 新增</b>；图片、卡片、按钮等也在同一份列表里，调序就是直接调它们的位置。</li>
     </ul>
-    <p>改字只替换对应片段，其余代码与数据原样保留；每次改动后会自动做一次脚本语法校验。</p>
+    <p>改文字只替换对应片段，块操作只改动目标那一段源码，其余代码与数据原样保留；每次改动后会自动做一次脚本语法校验，块操作如果会破坏语法会被直接拦下。</p>
 
     <h4>二、登录 GitHub（凭据只需给一次，之后免输）</h4>
     <ol>
       <li><b>最省事：</b>点 Token 输入框旁的 <b>创建 Token ↗</b>，GitHub 会打开<b>已经预填好</b>的创建页（名称 courseware-editor、有效期 90 天、Contents 权限 Read and write）。</li>
-      <li>在表单的 <b>Repository access</b> 里选 <code>Only select repositories</code> → 勾选 <code>scitech-edu</code>（这一项 GitHub 不允许预填，需手动点一下）。</li>
+      <li>在表单的 <b>Repository access</b> 里选 <code>Only select repositories</code> → 勾选要编辑的课件仓库（例如 <code>scitech-edu</code>；这一项 GitHub 不允许预填，需手动点一下）。</li>
       <li>拉到最下面点 <code>Generate token</code>，复制 <code>github_pat_…</code> 开头的那串，粘贴到上方 Token 框 → 点「连接并列出课件」。</li>
       <li>保持「记住」勾选：凭据只存在这台电脑的浏览器本地，下次打开本页会<b>自动连接、自动回到上次编辑的课件</b>，不用再粘贴。</li>
     </ol>
-    <p>也可以手动创建：头像 → <code>Settings</code> → <code>Developer settings</code> → <code>Personal access tokens</code> → <code>Fine-grained tokens</code>，只给 Contents = Read and write、只选 scitech-edu。Token 只保存在你的浏览器里，不会发往任何第三方。想退出登录，点顶部「退出」即可。</p>
+    <p>也可以手动创建：头像 → <code>Settings</code> → <code>Developer settings</code> → <code>Personal access tokens</code> → <code>Fine-grained tokens</code>，只给 Contents = Read and write、只选要编辑的仓库。Token 只保存在你的浏览器里，不会发往任何第三方。想退出登录，点顶部「退出」即可。</p>
 
-    <h4>三、编辑与提交</h4>
+    <h4>三、编辑、增删内容块与提交</h4>
     <ol>
-      <li>选择课件（如 <code>drone/index.html</code>）→ 自动解析出所有可编辑文字。</li>
+      <li>选择课件（如 <code>drone/index.html</code>）→ 自动解析出所有可编辑文字与内容块。</li>
+      <li>改文字：逐项修改。改内容块：展开卡片底部的「内容块」→ 用块右侧的 <b>↑ ↓ 复制 删除 ＋</b> 操作；点容器标题右侧的「＋ 新增一块」可在末尾追加。</li>
+      <li><b>新增一块</b>时推荐选「仿照第 N 块」：沿用现有块的标签、class 与内部结构，只替换里面的文字，样式与交互脚本最容易对上；也可以选「空白段落 / 空白小标题」等模板。新块会立即写入待提交内容。</li>
       <li>改完后点「校验」看语法是否通过，点「预览」在新标签打开改动后的整份课件看效果。</li>
-      <li>点「提交到 GitHub」→ 写提交说明 → 提交。文件直接更新到 <code>main</code> 分支，GitHub Pages 约 1 分钟后自动生效，对话框里会给出线上地址。</li>
+      <li>点「提交到 GitHub」→ 写提交说明 → 提交。文件直接更新到当前分支，GitHub Pages 约 1 分钟后自动生效，对话框里会给出线上地址。</li>
     </ol>
 
     <h4>四、注意</h4>
     <ul>
       <li>「目录标签」含「第 N 站 · …」时请保留「第 N 站」前缀（机制课件会用它给页面编号）。</li>
-      <li>不建议改动带 <code>${…}</code> 的动态片段（不在可编辑列表中）。</li>
-      <li>改动未提交前刷新页面会提示恢复草稿；「撤销全部」放弃所有改动。</li>
+      <li>带 <code>交互</code> 徽标的块含 <code>data-act</code> / <code>onclick</code> 等标记，带 <code>id</code> 徽标的块可能被脚本按 id 引用：删除或复制前请留意确认框里的提示，改完最好「预览」确认交互仍正常。</li>
+      <li>带 <code>${}</code> 徽标的块含动态片段：以它为模板新增时，动态部分会按普通文字写入，不再随参数变化。</li>
+      <li>块操作（新增 / 删除 / 复制 / 调序）会立即改写当前编辑内容并计入改动数；提交前刷新页面会提示恢复草稿，「撤销全部」可恢复为整份原始文件。</li>
       <li>如果浏览器直接双击打开 file:// 页面时连不上 GitHub（少数浏览器限制），可用任意本地静态服务器打开，例如在本目录执行 <code>python -m http.server</code> 后访问 <code>http://localhost:8000/</code>。</li>
     </ul>
 
@@ -140,7 +156,7 @@
     <p><b>1 · 记住登录（默认）</b>：勾着「记住」时凭据存在浏览器本地，下次打开本页自动连接并回到上次的课件，正常使用完全不用再管 Token。</p>
     <p><b>2 · 免输入书签</b>：把凭据放进网址的 <code>#</code> 片段（片段不会发给服务器）。点下面按钮生成一条书签链接，存到浏览器书签栏；以后点这个书签，打开就是已登录状态。⚠ 这条链接等同于你的 Token，别发给别人，也别在公用电脑的书签里保存。</p>
     <p><button class="btn sm" id="btnBookmark">生成免输入书签链接</button> <input class="in bmurl" id="bmUrl" readonly placeholder="点左侧按钮生成，再按 Ctrl+C 复制"></p>
-    <p><b>3 · 用 GitHub 登录（可选，完全不用碰 Token）</b>：GitHub 的登录接口不允许网页直接跨域调用，所以需要你自己部署一个极小的登录中转（Cloudflare Worker，免费版即可，不保存任何凭据）。点顶部「一键登录设置」填入中转地址和 OAuth App 的 Client ID，之后就会出现「用 GitHub 登录」按钮：点击 → 在 GitHub 页面输入一次性代码 → 自动登录。中转代码与部署步骤见 <a href="https://github.com/Andrew-Pei/scitech-editor/blob/main/relay/README.md" target="_blank" rel="noopener">relay/README.md</a>。</p>
+    <p><b>3 · 用 GitHub 登录（可选，完全不用碰 Token）</b>：GitHub 的登录接口不允许网页直接跨域调用，所以需要你自己部署一个极小的登录中转（Cloudflare Worker，免费版即可，不保存任何凭据）。点顶部「一键登录设置」填入中转地址和 OAuth App 的 Client ID，之后就会出现「用 GitHub 登录」按钮：点击 → 在 GitHub 页面输入一次性代码 → 自动登录。中转代码与部署步骤见 <a href="https://github.com/Andrew-Pei/courseware-editor/blob/main/relay/README.md" target="_blank" rel="noopener">relay/README.md</a>。</p>
   </div>
 </dialog>
 
@@ -166,11 +182,11 @@
   <div class="dlg-body">
     <p>GitHub 的登录接口不允许网页直接跨域调用。要实现「点一下就登录」，需要一个极小的<b>登录中转</b>替你转发两个请求（中转不存储任何凭据）。只需配置一次：</p>
     <ol>
-      <li><b>建一个 OAuth App</b>：GitHub 头像 → <code>Settings</code> → <code>Developer settings</code> → <code>OAuth Apps</code> → <code>New OAuth App</code>。Application name 随意；Homepage URL 填 <code>https://andrew-pei.github.io/scitech-editor/</code>；Authorization callback URL 随便填一个网址（设备码流程不会用到它）；<b>勾选 Enable Device Flow</b> → Register application → 复制 <code>Client ID</code>。</li>
+      <li><b>建一个 OAuth App</b>：GitHub 头像 → <code>Settings</code> → <code>Developer settings</code> → <code>OAuth Apps</code> → <code>New OAuth App</code>。Application name 随意；Homepage URL 填 <code>https://andrew-pei.github.io/courseware-editor/</code>；Authorization callback URL 随便填一个网址（设备码流程不会用到它）；<b>勾选 Enable Device Flow</b> → Register application → 复制 <code>Client ID</code>。</li>
       <li><b>部署中转</b>：把 <code>relay/cloudflare-worker.js</code> 部署到 Cloudflare Workers（免费版即可），默认只允许 <code>https://andrew-pei.github.io</code> 这个来源调用。详细步骤见 <code>relay/README.md</code>（就在编辑器仓库里）。</li>
       <li>把下面两项填进来点保存，顶部就会出现「用 GitHub 登录」按钮。</li>
     </ol>
-    <div class="setup-row"><label for="oaRelay">中转地址</label><input class="in" id="oaRelay" placeholder="https://scitech-editor-oauth.你的子域.workers.dev" spellcheck="false"></div>
+    <div class="setup-row"><label for="oaRelay">中转地址</label><input class="in" id="oaRelay" placeholder="https://courseware-editor-oauth.你的子域.workers.dev" spellcheck="false"></div>
     <div class="setup-row"><label for="oaClient">Client ID</label><input class="in" id="oaClient" placeholder="Ov23li…" spellcheck="false"></div>
     <div id="oaMsg" class="lgmsg"></div>
   </div>

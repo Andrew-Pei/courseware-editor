@@ -1,5 +1,5 @@
 /**
- * 课件文字编辑器 · 一键登录中转（Cloudflare Worker，免费版即可）
+ * 课件编辑器 · 一键登录中转（Cloudflare Worker，免费版即可）
  *
  * 为什么需要它：GitHub 的设备码登录接口（github.com/login/device/code）不返回 CORS 头，
  * 浏览器里的网页无法直接调用；这个 Worker 只做一件事——替你转发这两个请求并补上 CORS 头。
@@ -51,7 +51,7 @@ export default {
       return new Response(null, { status: allowed ? 204 : 403, headers: cors });
     }
     if (request.method === 'GET' && route === '/') {
-      return json({ ok: true, service: 'scitech-editor-oauth-relay', routes: ['/device/code', '/device/token'] }, 200, cors);
+      return json({ ok: true, service: 'courseware-editor-oauth-relay', routes: ['/device/code', '/device/token'] }, 200, cors);
     }
     if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, cors);
     if (!allowed) {
@@ -89,7 +89,7 @@ export default {
         headers: {
           'Accept': 'application/json',
           'Content-Type': 'application/json',
-          'User-Agent': 'scitech-editor-relay'
+          'User-Agent': 'courseware-editor-relay'
         },
         body: JSON.stringify(payload)
       });
