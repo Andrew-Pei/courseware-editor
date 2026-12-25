@@ -154,30 +154,34 @@
   function containerLabel(c) {
     if (c.kind === 'brief') return '引导语段落（每段是一个字符串）';
     if (c.kind === 'ctrlsarr') return '控件块（每个元素是一段 HTML）';
+    if (c.kind === 'cards') return (c.desc || '卡片组') + '（数据卡片 · 每块 = 一张卡片，顺序即显示顺序）';
+    if (c.kind === 'chain') return (c.desc || '内容区') + (c.depth ? ' · 内部嵌套（第 ' + (c.depth + 1) + ' 层）' : '') + ' · + 拼接';
     return (c.desc || '内容区') + (c.depth ? ' · 内部嵌套（第 ' + (c.depth + 1) + ' 层）' : '');
   }
   function blockItemHtml(b, i, n) {
-    var pv = b.preview ? esc(b.preview) : '<span class="bdim">（装饰块 · 无文字）</span>';
+    var pv = b.preview ? esc(b.preview) : (b.card ? '<span class="bdim">（空卡片 · 文字留空）</span>' : '<span class="bdim">（装饰块 · 无文字）</span>');
     var tags = '';
     // 块本身带文字、内部又含图片（如图片 + 图注 / 图 + 说明）：额外标出“图片”
-    if (b.hasImg && !b.hasSub && b.texts && b.texts.length) {
+    if (b.hasImg && !b.hasSub && ((b.texts && b.texts.length) || b.card)) {
       var it = '含图片' + (b.imgAlt ? '：' + b.imgAlt : '') + (b.imgFile ? '（' + b.imgFile + '）' : '');
       tags += '<span class="bbadge pic" title="' + escAttr(it) + '">图片</span>';
     }
     if (b.hasHook) tags += '<span class="bbadge hook" title="含 data-act / data-i / onclick 等交互标记，删除或复制后请检查对应交互是否仍正常">交互</span>';
     if (b.hasId) tags += '<span class="bbadge bid" title="含 id 属性，脚本可能引用它；删除或复制后请检查">id</span>';
-    if (b.hasHole) tags += '<span class="bbadge hole" title="含 ${…} 动态片段；以它为模板新增时会按普通文字保留，不再随参数变化">${}</span>';
-    return '<li class="blk" data-bid="' + b.id + '" data-cid="' + b.cid + '">' +
+    if (b.locked) tags += '<span class="bbadge hole" title="这一块夹在动态拼接的片段里，不能整体移动 / 复制 / 删除；它的文字仍可在上方表单里修改">动态</span>';
+    else if (b.hasHole) tags += '<span class="bbadge hole" title="含 ${…} 动态片段；以它为模板新增时会按普通文字保留，不再随参数变化">${}</span>';
+    var lk = b.locked ? ' disabled title="这一块含动态拼接片段，不能整体移动 / 复制 / 删除"' : '';
+    return '<li class="blk' + (b.locked ? ' locked' : '') + '" data-bid="' + b.id + '" data-cid="' + b.cid + '">' +
       '<span class="bn">' + (i + 1) + '</span>' +
       '<span class="btag" title="' + escAttr(b.desc) + '">' + esc(b.kindLabel) + '</span>' +
       '<span class="bp" title="' + escAttr(b.desc + (b.preview ? ' · ' + b.preview : '')) + '">' + pv + '</span>' +
       tags +
       '<span class="bops">' +
-      '<button class="bop" data-bop="up" data-bid="' + b.id + '"' + (i === 0 ? ' disabled' : '') + ' title="上移一位">↑</button>' +
-      '<button class="bop" data-bop="down" data-bid="' + b.id + '"' + (i === n - 1 ? ' disabled' : '') + ' title="下移一位">↓</button>' +
-      '<button class="bop" data-bop="dup" data-bid="' + b.id + '" title="在它后面复制一份相同的块">复制</button>' +
-      '<button class="bop" data-bop="add" data-bid="' + b.id + '" title="在它后面新增一块（可仿照它的样式）">＋</button>' +
-      '<button class="bop del" data-bop="del" data-bid="' + b.id + '" title="删除这一块">删除</button>' +
+      '<button class="bop" data-bop="up" data-bid="' + b.id + '"' + (lk || (i === 0 ? ' disabled title="上移一位"' : ' title="上移一位"')) + '>↑</button>' +
+      '<button class="bop" data-bop="down" data-bid="' + b.id + '"' + (lk || (i === n - 1 ? ' disabled title="下移一位"' : ' title="下移一位"')) + '>↓</button>' +
+      '<button class="bop" data-bop="dup" data-bid="' + b.id + '"' + (lk || ' title="在它后面复制一份相同的块"') + '>复制</button>' +
+      '<button class="bop" data-bop="add" data-bid="' + b.id + '"' + (lk || ' title="在它后面新增一块（可仿照它的样式）"') + '>＋</button>' +
+      '<button class="bop del" data-bop="del" data-bid="' + b.id + '"' + (lk || ' title="删除这一块"') + '>删除</button>' +
       '</span></li>';
   }
   function containerHtml(c) {
@@ -201,7 +205,7 @@
       '<span class="bar">' + (open ? '▾' : '▸') + '</span>内容块 · ' + total + ' 块（' + cs.length + ' 个容器）' +
       '<span class="bsub">图片与文字可调序 · 可新增 / 删除 / 复制</span></button></div>';
     if (!open) return out;
-    out += '<div class="blocks"><div class="blk-tip">每行是一块（图片、卡片、按钮、段落、标题都在里面）：点 <b>↑ ↓</b> 调整先后，<b>复制</b> / <b>删除</b> / <b>＋</b> 增删；带缩进的“内部嵌套”容器是上一行某块里面的结构（例如卡片里的图片与文字）。</div>';
+    out += '<div class="blocks"><div class="blk-tip">每行是一块（图片、卡片、按钮、段落、标题都在里面）：点 <b>↑ ↓</b> 调整先后，<b>复制</b> / <b>删除</b> / <b>＋</b> 增删；带缩进的“内部嵌套”容器是上一行某块里面的结构（例如卡片里的图片与文字）。标注 <b>卡片组</b> 的容器由数据数组（items / 题目等）生成，每块就是一张卡片，调序即改变显示顺序；标“动态”的块夹在动态拼接片段里，只能改文字、不能整块搬动。</div>';
     cs.forEach(function (c) { out += containerHtml(c); });
     out += '</div>';
     return out;
@@ -454,6 +458,14 @@
   var ins = null;
   function insertTemplates(c) {
     var opts = [];
+    if (c.kind === 'cards') {
+      c.blocks.forEach(function (b, i) {
+        var label = '仿照第 ' + (i + 1) + ' 张（' + b.kindLabel + (b.preview ? ' · ' + b.preview.slice(0, 20) : '') + '）';
+        opts.push({ value: b.id, label: label });
+      });
+      opts.push({ value: '__card', label: '空白卡片（沿用第 1 张的字段，文字留空）' });
+      return opts;
+    }
     c.blocks.forEach(function (b, i) {
       var label = '仿照第 ' + (i + 1) + ' 块（' + b.desc + '）' + (b.preview ? ' · ' + b.preview.slice(0, 18) : ' · 原样复制');
       opts.push({ value: b.id, label: label });
@@ -465,6 +477,18 @@
   }
   function insertFields(c, tplId) {
     if (c.kind === 'brief') return [{ label: '段落内容（可用 <em> 强调、<b> 加粗）', value: '' }];
+    if (c.kind === 'cards') {
+      var blank = !tplId || tplId === '__card';
+      var tb = blank ? (c.blocks[0] || null) : CORE.blockById(state.parsed, tplId);
+      if (!tb) return [];
+      var cf = [];
+      (tb.fields || []).forEach(function (f) {
+        if (!f.edit || f.dyn) return;
+        if (f.kind === 'str') cf.push({ label: f.label, value: blank ? '' : f.value });
+        else if (f.kind === 'strarr') cf.push({ label: f.label, value: blank ? '' : f.items.map(function (x) { return x.value; }).join('\n') });
+      });
+      return cf;
+    }
     if (CORE.BLANK_DEFS[tplId]) return CORE.BLANK_DEFS[tplId].fields.map(function (f) { return { label: f, value: '' }; });
     var b = CORE.blockById(state.parsed, tplId);
     if (!b) return [];

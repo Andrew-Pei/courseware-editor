@@ -321,6 +321,8 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
 .blk .bp { flex: 1 1 auto; min-width: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .blk .btag { background: rgba(91, 157, 255, .12); }
 .blk .bdim { color: var(--dim); font-style: normal; }
+.blk.locked .bp { color: var(--dim); }
+.blk.locked .btag { background: rgba(255, 255, 255, .05); color: var(--dim); }
 /* 容器：随嵌套层级加左侧色条，便于看清“内部结构”属于上一层的哪一块 */
 .bcont { position: relative; }
 .bcont .bcont { border-left-color: rgba(55, 226, 213, .35); }
@@ -1212,12 +1214,26 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
     }
     function newBlockId() { return 'b' + (blockSeq++); }
 
-    /** 由节点生成块记录；region: {js, base, text, bnd, quote, isTmpl} */
+    /** 由节点生成块记录；region: {js, base, text, bnd, quote, isTmpl, rawStartAt?, rawEndAt?} */
     function makeBlock(doc, node, region, cid) {
       var dec = region.text.slice(node.start, node.end);
-      var rawStart = region.js ? region.bnd[node.start] : region.base + node.start;
-      var rawEnd = region.js ? region.bnd[node.end] : region.base + node.end;
-      var texts = collectTexts(node, node.tag === '#root');
+      var rawStart, rawEnd;
+      if (region.rawStartAt) {
+        rawStart = region.rawStartAt(node.start);
+        rawEnd = region.rawEndAt ? region.rawEndAt(node.end) : -1;
+        if (rawStart < 0 || rawEnd < 0) {
+          // 极端情况：块边界落在动态拼接片段上，退回到“整段 + 链”的安全范围
+          rawStart = region.parts.length ? region.parts[0].tokStart : 0;
+          rawEnd = rawStart;
+        }
+      } else {
+        rawStart = region.js ? region.bnd[node.start] : region.base + node.start;
+        rawEnd = region.js ? region.bnd[node.end] : region.base + node.end;
+      }
+      var rawTexts = collectTexts(node, node.tag === '#root');
+      var texts = rawTexts.map(function (t) {
+        return { value: String(t.value).split(HOLE).join('…'), label: t.label };
+      });
       var preview = '';
       for (var t = 0; t < texts.length; t++) preview += (t ? ' ' : '') + texts[t].value;
       preview = preview.replace(/\s+/g, ' ').trim();
@@ -1228,10 +1244,15 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
         preview = String(at.alt || at['aria-label'] || at.value || at.placeholder || at.title || '').replace(/\s+/g, ' ').trim();
       }
       if (!preview) preview = mediaLabel(media);
+      if (!preview && dec.indexOf(HOLE) >= 0) preview = '动态内容（由脚本生成）';
       // 不含文字的纯图片块（如 <figure class="fig"><img></figure> 或 <img> 本身）直接标成“图片”
       if (!texts.length && media.imgCount) kindLabel = '图片';
       else if (!texts.length && media.canvasCount && !media.svgCount) kindLabel = '画布';
       else if (!texts.length && media.svgCount) kindLabel = '图形';
+      var locked = false;
+      if (region.isAlignedStart) {
+        locked = !(region.isAlignedStart(node.start) && region.isAlignedEnd && region.isAlignedEnd(node.end));
+      }
       return {
         id: newBlockId(), cid: cid, tag: node.tag, cls: node.cls || '',
         kindLabel: kindLabel,
@@ -1241,35 +1262,80 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
         hasId: /\bid\s*=\s*["']/.test(dec),
         hasHook: /data-act\s*=|data-item\s*=|data-i\s*=|onclick\s*=|oninput\s*=/.test(dec),
         hasImg: media.imgCount > 0, imgAlt: media.imgAlt, imgFile: media.imgFile, hasSub: false,
+        locked: locked,
         quote: region.quote || null, isTmpl: !!region.isTmpl
       };
     }
 
-    /** 对一个 HTML 区域（静态 section 或 JS 字面量）提取容器树；region: {js, base, text, bnd, quote, isTmpl, title} */
+    /** 该节点是否有“真实内容”（去掉 ${…} 占位与标签后仍有文字，或含图片 / 画布 / 图形） */
+    function nodeHasReal(node) {
+      var ts = collectTexts(node, false), i;
+      for (i = 0; i < ts.length; i++) if (/\S/.test(String(ts[i].value).split(HOLE).join(''))) return true;
+      var m = inspectMedia(node);
+      return !!(m.imgCount || m.canvasCount || m.svgCount);
+    }
+
+    /** 对一个 HTML 区域（静态 section 或 JS 字面量）提取容器树；region: {js, base, text, bnd, quote, isTmpl, title, chain?} */
     function addHtmlContainers(group, region) {
       var tree = buildHtmlTree(region.text);
       var primary = primaryBlockContainer(tree);
-      if (!primary) return;
+      if (!primary) {
+        // 只有一个完整的顶层块（如单独一张卡片 / 一条提示）：用虚拟根把它包成 1 块（+ 拼接的链不做此回退）
+        if (region.chain) return;
+        if (/^\s*<\//.test(region.text)) return; // 以闭标签开头的片段是更大结构的一部分，不单独成容器
+        var tops0 = [];
+        for (var ti0 = 0; ti0 < tree.children.length; ti0++) if (!tree.children[ti0].text) tops0.push(tree.children[ti0]);
+        if (tops0.length === 1 && tops0[0].closed && isBlockNode(tops0[0]) && nodeHasReal(tops0[0])) primary = tree;
+        else return;
+      }
       (function add(node, depth) {
         var nodes = blockChildren(node);
         if (!nodes.length) return;
-        for (var q = 0; q < nodes.length; q++) if (!nodes[q].closed) return; // 有残缺块（拼接字符串等）则整个容器不收
+        for (var q = 0; q < nodes.length; q++) {
+          if (!nodes[q].closed) {
+            // 有残缺块（拼接字符串等）：整个容器不收
+            return;
+          }
+        }
         var isVirtual = (node === tree);
-        var c = registerContainer(group, {
-          kind: 'html', isArray: false, depth: depth, js: !!region.js, quote: region.quote || null, isTmpl: !!region.isTmpl,
+        var openPos = isVirtual ? 0 : node.contentStart;
+        var openRaw;
+        if (region.rawStartAt) openRaw = region.rawStartAt(openPos);
+        else openRaw = region.js ? region.bnd[openPos] : region.base + openPos;
+        if (!(openRaw >= 0)) openRaw = 0;
+        var c = {
+          kind: region.chain ? 'chain' : 'html', isArray: !!region.chain, sep: region.chain ? ' + ' : undefined,
+          depth: depth, js: !!region.js, quote: region.quote || null, isTmpl: !!region.isTmpl,
           desc: isVirtual ? (region.title || '内容区') : nodeDesc(node),
           tag: isVirtual ? '#root' : node.tag, cls: isVirtual ? '' : (node.cls || ''),
-          rawOpenEnd: region.js ? region.bnd[isVirtual ? 0 : node.contentStart] : region.base + (isVirtual ? 0 : node.contentStart)
-        });
+          rawOpenEnd: openRaw, blocks: []
+        };
         for (var i = 0; i < nodes.length; i++) {
-          var b = makeBlock(doc, nodes[i], region, c.id);
+          var b = makeBlock(doc, nodes[i], region, '');
           b.idx = i;
           c.blocks.push(b);
         }
+        if (region.chain) {
+          // 拼接容器：至少要有一块“可操作且真有内容”的块，否则只是动态拼接的壳，不收录（避免噪声）
+          var usable = false;
+          for (var u = 0; u < c.blocks.length; u++) {
+            var ub = c.blocks[u];
+            if (ub.locked) continue;
+            if (ub.hasImg || /\S/.test(String(ub.dec).split(HOLE).join('').replace(/<[^>]*>/g, ''))) { usable = true; break; }
+          }
+          if (!usable) return;
+        }
+        registerContainer(group, c);
+        if (region.chain) {
+          // 拼接容器：记下整条 + 链表达式的结尾，供“在末尾新增一块”使用（即使最后一块夹在字面量中间）
+          var lastPart = region.parts[region.parts.length - 1];
+          c.rawExprEnd = lastPart && lastPart.tokEnd ? lastPart.tokEnd : 0;
+        }
+        for (var bi = 0; bi < c.blocks.length; bi++) c.blocks[bi].cid = c.id;
         if (depth >= BLOCK_MAX_DEPTH) return;
         for (var j = 0; j < nodes.length; j++) {
           var sub = subBlockContainer(nodes[j]);
-          if (sub && sub !== node) {
+          if (sub && sub !== node && (!region.chain || nodeHasReal(sub))) {
             // 这一块的内部结构会作为下一层容器单独列出，避免在父块上重复显示“图片”徽标
             c.blocks[j].hasSub = true;
             add(sub, depth + 1);
@@ -1281,6 +1347,7 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
     /** 数组型容器：brief 段落数组 / ctrls 字面量数组，每个元素是一块 */
     function addArrayContainer(group, kind, desc, litIdxs) {
       if (!litIdxs.length) return;
+      if (!group._arrLit) group._arrLit = {};
       var firstTok = toks[litIdxs[0]];
       var firstDec = decodeLiteral(doc, firstTok);
       var c = registerContainer(group, {
@@ -1288,6 +1355,7 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
         quote: firstDec.quote, isTmpl: firstTok.type === 'tmpl'
       });
       litIdxs.forEach(function (li, i) {
+        group._arrLit[li] = 1;
         var tok = toks[li];
         var dec = decodeLiteral(doc, tok);
         var b = {
@@ -1555,22 +1623,63 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
       });
     })();
 
-    // 函数定义表（用于 ctrls:()=>helperHTML() 这类间接文案）
+    // 函数定义表（用于 ctrls:()=>helperHTML() / ctrls:helperHTML 这类间接文案与卡片数据）
+    // 同时收录 `function name(){}` 与 `const name = (...) => ...` / `const name = x => ...`
     var funcs = {};
     (function () {
+      function paramNames(openParen, closeParen) {
+        var names = [], k = openParen + 1;
+        while (k < closeParen) {
+          if (toks[k].type === 'ident') names.push(toks[k].value);
+          k++;
+          while (k < closeParen) {
+            var u = toks[k];
+            if (u.type === 'punct' && (u.value === '(' || u.value === '[' || u.value === '{')) { if (mp[k] > k) { k = mp[k] + 1; continue; } break; }
+            if (u.type === 'punct' && u.value === ',') break;
+            k++;
+          }
+          k++;
+        }
+        return names;
+      }
       for (var k = 0; k < toks.length; k++) {
-        if (toks[k].type === 'ident' && toks[k].value === 'function') {
+        var t = toks[k];
+        if (t.type === 'ident' && t.value === 'function') {
           var nt = toks[k + 1];
-          if (nt && nt.type === 'ident') {
-            // 找参数后的 {
-            var p = k + 2;
-            if (toks[p] && toks[p].type === 'punct' && toks[p].value === '(') {
-              var pc = mp[p];
-              if (pc > 0 && toks[pc + 1] && toks[pc + 1].type === 'punct' && toks[pc + 1].value === '{') {
-                var bc = mp[pc + 1];
-                if (bc > 0) funcs[nt.value] = { bodyStart: pc + 1, bodyEnd: bc };
-              }
+          if (nt && nt.type === 'ident' && toks[k + 2] && toks[k + 2].type === 'punct' && toks[k + 2].value === '(') {
+            var pc = mp[k + 2];
+            if (pc > 0 && toks[pc + 1] && toks[pc + 1].type === 'punct' && toks[pc + 1].value === '{') {
+              var bc = mp[pc + 1];
+              if (bc > 0) funcs[nt.value] = { bodyStart: pc + 1, bodyEnd: bc, block: true, params: paramNames(k + 2, pc) };
             }
+          }
+          continue;
+        }
+        if (t.type === 'ident' && (t.value === 'const' || t.value === 'let' || t.value === 'var') &&
+            toks[k + 1] && toks[k + 1].type === 'ident' && toks[k + 2] && toks[k + 2].type === 'punct' && toks[k + 2].value === '=') {
+          var name = toks[k + 1].value, p = k + 3, params = null;
+          if (toks[p] && toks[p].type === 'punct' && toks[p].value === '(') {
+            var pcl = mp[p];
+            if (pcl > 0 && toks[pcl + 1] && toks[pcl + 1].type === 'punct' && toks[pcl + 1].value === '=>') {
+              params = paramNames(p, pcl); p = pcl + 2;
+            }
+          } else if (toks[p] && toks[p].type === 'ident' && toks[p + 1] && toks[p + 1].type === 'punct' && toks[p + 1].value === '=>') {
+            params = [toks[p].value]; p = p + 2;
+          }
+          if (!params || !toks[p]) continue;
+          if (toks[p].type === 'punct' && toks[p].value === '{') {
+            var bcl = mp[p];
+            if (bcl > 0) funcs[name] = { bodyStart: p, bodyEnd: bcl, block: true, params: params };
+          } else {
+            // 表达式体：到顶层 ; 或 , 结束
+            var e = p;
+            while (e < toks.length) {
+              var te = toks[e];
+              if (te.type === 'punct' && (te.value === '(' || te.value === '[' || te.value === '{')) { var me = mp[e]; if (me < 0) break; e = me + 1; continue; }
+              if (te.type === 'punct' && (te.value === ';' || te.value === ',')) break;
+              e++;
+            }
+            if (e > p) funcs[name] = { bodyStart: p, bodyEnd: e - 1, block: false, params: params };
           }
         }
       }
@@ -1587,8 +1696,450 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
     /* ---------- 字面量 → 文本槽 ---------- */
     function literalCovered(litIdx) { covered[litIdx] = 1; }
 
+    /* ---------- 数据卡片数组（items / 选项 / 题目等“对象字面量数组” → 可调序的卡片块） ---------- */
+    var depthAt = new Array(toks.length);
+    (function () {
+      var d = 0;
+      for (var k = 0; k < toks.length; k++) {
+        depthAt[k] = d;
+        var t = toks[k];
+        if (t.type === 'punct') {
+          if (t.value === '(' || t.value === '[' || t.value === '{') d++;
+          else if (t.value === ')' || t.value === ']' || t.value === '}') d--;
+        }
+      }
+    })();
+    var objByOpen = {};
+    objs.forEach(function (o) { objByOpen[o.openIdx] = o; });
+    var globalArrDefs = {}, globalObjDefs = {};
+    (function () {
+      for (var k = 0; k + 3 < toks.length; k++) {
+        var t = toks[k];
+        if (depthAt[k] !== 0) continue;
+        if (t.type === 'ident' && (t.value === 'const' || t.value === 'let' || t.value === 'var') && toks[k + 1] && toks[k + 1].type === 'ident' &&
+            toks[k + 2] && toks[k + 2].type === 'punct' && toks[k + 2].value === '=') {
+          var nm = toks[k + 1].value, v = toks[k + 3];
+          if (!v || v.type !== 'punct') continue;
+          if (v.value === '[' && !globalArrDefs[nm]) globalArrDefs[nm] = k + 3;
+          else if (v.value === '{' && mp[k + 3] > 0 && !globalObjDefs[nm]) globalObjDefs[nm] = k + 3;
+        }
+      }
+    })();
+    var CARD_RESERVED = { img: 1, icon: 1, image: 1, pic: 1, src: 1, href: 1, url: 1, id: 1, key: 1, act: 1, action: 1,
+      cls: 1, 'class': 1, color: 1, colour: 1, mat: 1, material: 1, anchor: 1, sound: 1, audio: 1, tone: 1, type: 1, kind: 1, f: 1, k: 1, unit: 1, tag: 1 };
+    var CARD_LABELS = { name: '名称', n: '名称', t: '标题', title: '标题', q: '题目', label: '标签', lbl: '标签', txt: '文字', text: '文字',
+      cap: '说明', caption: '说明', s: '说明', desc: '说明', sub: '说明', hint: '提示', exp: '解析', ans: '答案', why: '说明' };
+    var CARD_TITLE_KEYS = { name: 1, n: 1, t: 1, title: 1, q: 1, label: 1, lbl: 1, txt: 1, text: 1 };
+    var CARD_SUB_KEYS = { cap: 1, caption: 1, s: 1, desc: 1, sub: 1, hint: 1, why: 1 };
+    var CARD_PIC_KEYS = { img: 1, image: 1, pic: 1, src: 1 };
+    function stripTags(s) { return String(s == null ? '' : s).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); }
+    function objOpenOf(tokIdx) {
+      var o = objByOpen[tokIdx];
+      return (o && o.closeIdx === mp[tokIdx]) ? o : null;
+    }
+    /** 数组字面量 [ ... ] 的顶层元素 token 区间（含端点） */
+    function arrayRanges(openIdx) {
+      var close = mp[openIdx];
+      if (!(close > openIdx)) return null;
+      var els = [], k = openIdx + 1;
+      while (k < close) {
+        var s = k, e = k;
+        while (e < close) {
+          var te = toks[e];
+          if (te.type === 'punct' && (te.value === '(' || te.value === '[' || te.value === '{')) {
+            if (mp[e] < 0) return null;
+            e = mp[e] + 1; continue;
+          }
+          if (te.type === 'punct' && te.value === ',') break;
+          e++;
+        }
+        if (e > s) els.push({ s: s, e: e - 1 });
+        k = e + 1;
+      }
+      return { openIdx: openIdx, close: close, els: els };
+    }
+    /** 读一个对象字面量元素里的文字字段（字符串 / 字符串数组），并生成预览摘要 */
+    function readCardObj(openIdx, o) {
+      var closeIdx = mp[openIdx];
+      var bs = toks[openIdx].start, be = toks[closeIdx].end;
+      var fields = [];
+      for (var pi = 0; pi < o.props.length; pi++) {
+        var p = o.props[pi];
+        if (p.method) continue;
+        var a = p.startIdx, b = p.endIdx;
+        if (a > b || a < 0 || b >= toks.length) continue;
+        var v0 = toks[a], key = p.name;
+        if (a === b && (v0.type === 'str' || v0.type === 'tmpl')) {
+          var td = decodeLiteral(doc, v0);
+          var isHole = td.text.indexOf(HOLE) >= 0;
+          fields.push({
+            key: key, label: CARD_LABELS[key] || key, kind: 'str', dyn: isHole,
+            value: isHole ? td.text.split(HOLE).join('…') : td.text,
+            quote: td.quote, isTmpl: v0.type === 'tmpl', tok: a, edit: !CARD_RESERVED[key],
+            tStart: v0.start + 1 - bs, tEnd: v0.end - 1 - bs
+          });
+        } else if (v0.type === 'punct' && v0.value === '[' && mp[a] === b) {
+          var ar = arrayRanges(a);
+          if (!ar) continue;
+          var items = [], ok = true;
+          for (var q = 0; q < ar.els.length; q++) {
+            var el = ar.els[q];
+            if (el.s !== el.e || (toks[el.s].type !== 'str' && toks[el.s].type !== 'tmpl')) { ok = false; break; }
+            var d2 = decodeLiteral(doc, toks[el.s]);
+            if (d2.text.indexOf(HOLE) >= 0) { ok = false; break; }
+            items.push({ value: d2.text, quote: d2.quote });
+          }
+          if (ok && items.length) {
+            fields.push({
+              key: key, label: (key === 'opts' || key === 'options') ? '选项（每行一个）' : (CARD_LABELS[key] || key) + '（每行一个）',
+              kind: 'strarr', items: items, quote: items[0].quote, edit: true, aStart: v0.start - bs, aEnd: toks[b].end - bs
+            });
+          }
+        }
+      }
+      var titleField = null, subField = null, picField = null, firstDisp = null;
+      for (var fi = 0; fi < fields.length; fi++) {
+        var f = fields[fi];
+        if (f.kind !== 'str' || f.dyn || CARD_RESERVED[f.key]) continue;
+        var txt = stripTags(f.value);
+        if (!txt) continue;
+        if (!firstDisp) firstDisp = f;
+        if (!titleField && CARD_TITLE_KEYS[f.key]) titleField = f;
+        if (!subField && CARD_SUB_KEYS[f.key] && f !== titleField) subField = f;
+      }
+      for (var fj = 0; fj < fields.length; fj++) {
+        var pf = fields[fj];
+        if (pf.kind === 'str' && !pf.dyn && CARD_PIC_KEYS[pf.key] && String(pf.value).trim()) { picField = pf; break; }
+      }
+      if (!titleField) titleField = firstDisp;
+      var tText = titleField ? stripTags(titleField.value) : '';
+      var sText = subField && subField !== titleField ? stripTags(subField.value) : '';
+      var preview = (tText + (sText && sText !== tText ? ' · ' + sText : '')) || (firstDisp ? stripTags(firstDisp.value) : '');
+      if (!preview && picField) preview = '图片：' + (picField.value || '');
+      return { fields: fields, preview: preview.slice(0, 90), hasImg: !!picField, imgAlt: tText, imgFile: picField ? String(picField.value) : '', title: tText };
+    }
+    function parseCardArray(openIdx) {
+      if (!toks[openIdx] || toks[openIdx].type !== 'punct' || toks[openIdx].value !== '[') return null;
+      var ar = arrayRanges(openIdx);
+      if (!ar || !ar.els.length) return null;
+      var cards = [], anyText = false;
+      for (var i = 0; i < ar.els.length; i++) {
+        var el = ar.els[i];
+        var t0 = toks[el.s];
+        if (t0.type !== 'punct' || t0.value !== '{' || mp[el.s] !== el.e) return null;
+        var o = objOpenOf(el.s);
+        if (!o) return null;
+        var cd = readCardObj(el.s, o);
+        for (var f = 0; f < cd.fields.length; f++) {
+          var fd = cd.fields[f];
+          if (fd.kind === 'str' && !fd.dyn && !CARD_RESERVED[fd.key] && /\S/.test(fd.value)) { anyText = true; break; }
+        }
+        cards.push(cd);
+      }
+      if (!anyText) return null; // 纯配置对象数组（没有给人看的文字）不当成卡片
+      return { els: ar.els, cards: cards, closeIdx: ar.close };
+    }
+    function addCardsContainer(group, arrIdx, name, descLabel) {
+      if (!group || !toks[arrIdx]) return null;
+      if (!group._cards) group._cards = {};
+      if (group._cards[arrIdx]) return group._cards[arrIdx];
+      var info = parseCardArray(arrIdx);
+      if (!info) return null;
+      var c = registerContainer(group, {
+        kind: 'cards', isArray: true, sep: ', ', depth: 0, js: true, desc: descLabel || ('卡片组：' + name),
+        dataName: name || '', quote: null, isTmpl: false, rawOpenEnd: toks[arrIdx].end
+      });
+      info.els.forEach(function (el, i) {
+        var cd = info.cards[i];
+        var bs = toks[el.s].start, be = toks[el.e].end;
+        var b = {
+          id: newBlockId(), cid: c.id, idx: i, tag: 'card', cls: '', card: true,
+          kindLabel: cd.hasImg ? '图片卡片' : '卡片', desc: '数据卡片', preview: cd.preview, texts: [],
+          rawStart: bs, rawEnd: be, dec: doc.slice(bs, be),
+          hasHole: false, hasId: false, hasHook: false,
+          hasImg: cd.hasImg, imgAlt: cd.imgAlt, imgFile: cd.imgFile, hasSub: false,
+          quote: null, isTmpl: false, fields: cd.fields, cardTitle: cd.title
+        };
+        c.blocks.push(b);
+        // 卡片里的文字字段登记为本站的文字槽（已被其它路径登记过的跳过），可以直接改字
+        for (var fi = 0; fi < cd.fields.length; fi++) {
+          var f = cd.fields[fi];
+          if (f.kind !== 'str' || f.dyn || CARD_RESERVED[f.key]) continue;
+          if (!/\S/.test(f.value) || covered[f.tok]) continue;
+          if (!CJK_RE.test(f.value) && !/<[a-zA-Z]/.test(f.value)) continue;
+          literalCovered(f.tok);
+          var tk = toks[f.tok];
+          addSlot(group, {
+            kind: 'rich', js: true, quote: f.quote, label: '卡片 ' + (i + 1) + ' · ' + f.label, ctx: 'card',
+            rawStart: tk.start + 1, rawEnd: tk.end - 1, value: f.value
+          });
+        }
+      });
+      group._cards[arrIdx] = c;
+      return c;
+    }
+    /** 收集 [a,b] 内的局部数组变量与“参数索引对象属性”别名（const qs = QUIZ_DATA[unit]） */
+    function buildCardEnv(bs, be, argVals) {
+      var local = {}, alias = {};
+      for (var k = bs; k <= be; k++) {
+        var t = toks[k];
+        if (t.type !== 'ident' || (t.value !== 'const' && t.value !== 'let' && t.value !== 'var')) continue;
+        if (!(toks[k + 1] && toks[k + 1].type === 'ident' && toks[k + 2] && toks[k + 2].type === 'punct' && toks[k + 2].value === '=')) continue;
+        var nm = toks[k + 1].value, v = toks[k + 3];
+        if (!v) continue;
+        if (v.type === 'punct' && v.value === '[') {
+          if (!local[nm]) local[nm] = { name: nm, arrIdx: k + 3 };
+        } else if (v.type === 'ident' && toks[k + 4] && toks[k + 4].type === 'punct' && toks[k + 4].value === '[' &&
+                   toks[k + 5] && toks[k + 5].type === 'ident' && toks[k + 6] && toks[k + 6].type === 'punct' && toks[k + 6].value === ']') {
+          var objName = v.value, pname = toks[k + 5].value;
+          if (argVals && argVals[pname] !== undefined && globalObjDefs[objName] !== undefined) {
+            var oo = objByOpen[globalObjDefs[objName]];
+            if (oo) {
+              for (var pi = 0; pi < oo.props.length; pi++) {
+                var pp = oo.props[pi];
+                if (pp.name === argVals[pname] && pp.startIdx <= pp.endIdx && toks[pp.startIdx].type === 'punct' && toks[pp.startIdx].value === '[') {
+                  alias[nm] = { name: objName + '[' + argVals[pname] + ']', arrIdx: pp.startIdx };
+                }
+              }
+            }
+          }
+        }
+      }
+      return { local: local, alias: alias };
+    }
+    function resolveCardRef(name, env) {
+      if (env.local[name]) return env.local[name];
+      if (env.alias[name]) return env.alias[name];
+      if (globalArrDefs[name] !== undefined) return { name: name, arrIdx: globalArrDefs[name] };
+      return null;
+    }
+    /** 在 [a,b] 内找对象数组的引用并生成卡片容器；allowAny=false 时只认 X.map / X.forEach 的接收者 */
+    function scanCardsInRange(group, a, b, env, allowAny) {
+      for (var k = a; k <= b; k++) {
+        var t = toks[k];
+        if (t.type !== 'ident') continue;
+        var prv = toks[k - 1];
+        if (prv && prv.type === 'punct' && (prv.value === '.' || prv.value === '?')) continue;
+        if (prv && prv.type === 'ident' && (prv.value === 'const' || prv.value === 'let' || prv.value === 'var')) continue;
+        var isMap = toks[k + 1] && toks[k + 1].type === 'punct' && toks[k + 1].value === '.' &&
+                    toks[k + 2] && toks[k + 2].type === 'ident' && (toks[k + 2].value === 'map' || toks[k + 2].value === 'forEach') &&
+                    toks[k + 3] && toks[k + 3].type === 'punct' && toks[k + 3].value === '(';
+        if (!isMap && !allowAny) continue;
+        var ref = resolveCardRef(t.value, env);
+        if (!ref) continue;
+        addCardsContainer(group, ref.arrIdx, ref.name, '卡片组：' + ref.name);
+      }
+    }
+    /** 找出 [a,b] 里对脚本内辅助函数的调用与裸引用（ctrls:classifyHTML / ctrls:()=>quizHTML('L1')） */
+    function findHelperCalls(a, b) {
+      var out = [];
+      for (var k = a; k <= b; k++) {
+        var t = toks[k];
+        if (t.type !== 'ident' || !funcs[t.value]) continue;
+        var prv = toks[k - 1], nxt = toks[k + 1];
+        if (prv && prv.type === 'punct' && (prv.value === '.' || prv.value === '?')) continue;
+        if (prv && prv.type === 'ident' && prv.value === 'function') continue;
+        if (nxt && nxt.type === 'punct' && nxt.value === '(') {
+          var cl = mp[k + 1];
+          if (!(cl > k + 1)) continue;
+          var args = [], s = k + 2;
+          while (s < cl) {
+            var e = s;
+            while (e < cl) {
+              var te = toks[e];
+              if (te.type === 'punct' && (te.value === '(' || te.value === '[' || te.value === '{')) {
+                if (mp[e] < 0) { e = cl; break; }
+                e = mp[e] + 1; continue;
+              }
+              if (te.type === 'punct' && te.value === ',') break;
+              e++;
+            }
+            if (e > s) args.push({ s: s, e: e - 1 });
+            s = e + 1;
+          }
+          out.push({ name: t.value, idx: k, args: args });
+        } else {
+          out.push({ name: t.value, idx: k, args: null });
+        }
+      }
+      return out;
+    }
+    /** 递归：沿着辅助函数调用 / 引用，找里头用到的卡片数据数组 */
+    function collectHelperCards(group, name, callSite, seen, depth) {
+      if (depth > 4) return;
+      var f = funcs[name];
+      if (!f) return;
+      var argVals = {};
+      if (callSite && callSite.args && f.params) {
+        for (var ai = 0; ai < f.params.length && ai < callSite.args.length; ai++) {
+          var ar = callSite.args[ai];
+          if (ar.s === ar.e && (toks[ar.s].type === 'str' || toks[ar.s].type === 'tmpl')) {
+            var ad = decodeLiteral(doc, toks[ar.s]);
+            if (ad.text.indexOf(HOLE) < 0) argVals[f.params[ai]] = ad.text;
+          }
+        }
+      }
+      var env = buildCardEnv(f.bodyStart, f.bodyEnd, argVals);
+      scanCardsInRange(group, f.bodyStart, f.bodyEnd, env, true);
+      var inner = findHelperCalls(f.bodyStart, f.bodyEnd);
+      for (var i = 0; i < inner.length; i++) {
+        var cs = inner[i];
+        if (cs.name === name || seen[cs.name]) continue;
+        seen[cs.name] = 1;
+        collectHelperCards(group, cs.name, cs, seen, depth + 1);
+      }
+    }
+
+    /* ---------- 多段字符串 `+` 拼接成的 HTML（单字面量抓不到结构的控件区）---------- */
+    /**
+     * 把 `'<div>'+'<button>..</button>'+...` 这样的 + 链拼成一个虚拟 HTML 文本。
+     * 字面量片段给出“字符 → 源码位置”的映射；动态表达式（.map(...) 等）用一个 HOLE 占位。
+     * 返回的 region 带 rawStartAt/rawEndAt：只有块边界正好落在字面量片段首尾的块才可安全整体移动。
+     */
+    function buildChainRegion(a, b) {
+      while (a < b && toks[a].type === 'punct' && toks[a].value === '(' && mp[a] === b) { a++; b--; }
+      if (a > b) return null;
+      var parts = [], text = '', srcBnd = [], any = false, quote = null;
+      var s = a;
+      while (s <= b) {
+        var e = s;
+        while (e <= b) {
+          var te = toks[e];
+          if (te.type === 'punct' && (te.value === '(' || te.value === '[' || te.value === '{')) {
+            var mc = mp[e];
+            if (mc < 0 || mc > b) return null;
+            e = mc + 1; continue;
+          }
+          if (te.type === 'punct' && te.value === '+') break;
+          if (te.type === 'punct' && (te.value === '?' || te.value === ':' || te.value === '||' || te.value === '&&' || te.value === '=' || te.value === ',' || te.value === ';')) return null;
+          e++;
+        }
+        var sEnd = e - 1;
+        if (sEnd < s) return null;
+        if (s === sEnd && (toks[s].type === 'str' || toks[s].type === 'tmpl')) {
+          var tok = toks[s];
+          var dec = decodeLiteral(doc, tok);
+          var cs0 = text.length, cm = [];
+          for (var ci = 0; ci < dec.text.length; ci++) { text += dec.text[ci]; srcBnd.push(dec.bnd[ci]); cm.push(dec.bnd[ci]); }
+          parts.push({ literal: true, tokIdx: s, tokStart: tok.start, tokEnd: tok.end, charStart: cs0, charEnd: text.length, bnd: dec.bnd, decText: dec.text });
+          if (quote === null) quote = dec.quote;
+          any = true;
+        } else {
+          var cs1 = text.length;
+          text += HOLE; srcBnd.push(-1);
+          parts.push({ literal: false, tokIdx: -1, charStart: cs1, charEnd: text.length, tokStart: toks[s].start, tokEnd: toks[sEnd].end });
+        }
+        s = e + 1;
+      }
+      if (!any) return null;
+      srcBnd.push(-1);
+      function partAt(pos, forEnd) {
+        var ip = forEnd ? pos - 1 : pos;
+        if (ip < 0 || ip >= text.length) return null;
+        for (var i = 0; i < parts.length; i++) if (ip >= parts[i].charStart && ip < parts[i].charEnd) return parts[i];
+        return null;
+      }
+      var region = {
+        chain: true, js: true, text: text, quote: quote, isTmpl: false, parts: parts,
+        hasHtml: /<[a-zA-Z\/]/.test(text), title: '控件区',
+        rawStartAt: function (pos) {
+          var p = partAt(pos, false);
+          if (!p) return -1;
+          if (!p.literal) return -1;
+          if (pos === p.charStart) return p.tokStart;
+          return p.bnd[pos - p.charStart] >= 0 ? p.bnd[pos - p.charStart] : -1;
+        },
+        rawEndAt: function (pos) {
+          if (pos <= 0) return -1;
+          var p = partAt(pos, true);
+          if (!p) return -1;
+          if (!p.literal) return -1;
+          if (pos === p.charEnd) return p.tokEnd;
+          var l = pos - p.charStart;
+          return p.bnd[l] >= 0 ? p.bnd[l] : -1;
+        },
+        isAlignedStart: function (pos) { var p = partAt(pos, false); return !!(p && p.literal && pos === p.charStart); },
+        isAlignedEnd: function (pos) { var p = partAt(pos, true); return !!(p && p.literal && pos === p.charEnd); }
+      };
+      return region;
+    }
+    function addChainRegion(group, s, e) {
+      var region = buildChainRegion(s, e);
+      if (!region || !region.hasHtml) return false;
+      region.parts.forEach(function (p) {
+        if (p.literal && !covered[p.tokIdx]) addHtmlLiteralSlots(group, p.tokIdx, '', '控件文字', true);
+      });
+      var before = containers.length;
+      addHtmlContainers(group, region);
+      if (containers.length > before) return true;
+      // 没能形成有用的拼接容器：退回到逐字面量处理（其中完整成块的 HTML 字面量仍会单独成容器）
+      region.parts.forEach(function (p) {
+        if (p.literal && p.decText && /<[a-zA-Z]/.test(p.decText)) htmlRegs.push({ litIdx: p.tokIdx, group: group });
+      });
+      return false;
+    }
+    /** 从 ctrls 表达式（或其数组元素）里找 + 拼接的 HTML 段 */
+    function addCtrlsChains(group, a, b) {
+      var k;
+      while (a <= b && toks[a].type === 'punct' && toks[a].value === '(' && mp[a] === b) { a++; b--; }
+      for (k = a; k <= b; k++) {
+        var t = toks[k];
+        if (t.type === 'punct' && (t.value === '(' || t.value === '[' || t.value === '{')) {
+          var mc = mp[k];
+          if (t.value === '[' && k === a && mc === b) break; // 数组整体统一处理
+          if (mc > k) { k = mc; continue; }
+        }
+        if (t.type === 'punct' && t.value === '=>') { a = k + 1; break; }
+        if (t.type === 'punct' && (t.value === ';' || t.value === '{')) return; // 语句块体：跳过
+      }
+      while (a <= b && toks[a].type === 'punct' && toks[a].value === '(' && mp[a] === b) { a++; b--; }
+      if (a > b) return;
+      if (toks[a].type === 'punct' && toks[a].value === '[' && mp[a] === b) {
+        var ar = arrayRanges(a);
+        if (!ar) return;
+        ar.els.forEach(function (el) {
+          if (el.s === el.e && (toks[el.s].type === 'str' || toks[el.s].type === 'tmpl')) return;
+          if (el.s === el.e) return;
+          addChainRegion(group, el.s, el.e);
+        });
+        return;
+      }
+      if (a === b) return; // 单个字面量沿用原有路径
+      if (toks[a].type === 'str' || toks[a].type === 'tmpl') {
+        if (a === b) return;
+      }
+      addChainRegion(group, a, b);
+    }
+    /** 函数体里顶层 return 的表达式区间（箭头表达式体直接返回整个表达式） */
+    function helperReturnRanges(f) {
+      if (!f.block) return [[f.bodyStart, f.bodyEnd]];
+      var out = [], k = f.bodyStart + 1, end = f.bodyEnd;
+      while (k < end) {
+        var t = toks[k];
+        if (t.type === 'punct' && (t.value === '(' || t.value === '[' || t.value === '{')) {
+          var mc = mp[k];
+          if (mc > k && mc < end) { k = mc + 1; continue; }
+        }
+        if (t.type === 'ident' && t.value === 'return') {
+          var s = k + 1, e = s;
+          while (e < end) {
+            var te = toks[e];
+            if (te.type === 'punct' && (te.value === '(' || te.value === '[' || te.value === '{')) {
+              if (mp[e] < 0) break;
+              e = mp[e] + 1; continue;
+            }
+            if (te.type === 'punct' && (te.value === ';' || te.value === '}')) break;
+            e++;
+          }
+          if (e > s) out.push([s, e - 1]);
+          k = e + 1; continue;
+        }
+        k++;
+      }
+      return out;
+    }
     /** 在一个普通字符串/模板字面量上生成文字槽（ctrls / 辅助函数用：按 HTML 文本节点切） */
-    function addHtmlLiteralSlots(group, litIdx, prefix, defaultLabel) {
+    function addHtmlLiteralSlots(group, litIdx, prefix, defaultLabel, noReg) {
       var tok = toks[litIdx];
       if (!tok || (tok.type !== 'str' && tok.type !== 'tmpl')) return;
       literalCovered(litIdx);
@@ -1604,7 +2155,7 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
         return;
       }
       var events = scanFragment(dec.text, 0, dec.text.length);
-      htmlRegs.push({ litIdx: litIdx, group: group });
+      if (!noReg) htmlRegs.push({ litIdx: litIdx, group: group });
       var stack = [];
       for (var k = 0; k < events.length; k++) {
         var ev = events[k];
@@ -1624,18 +2175,14 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
       }
     }
 
-    /** 找出 token 区间内被调用的、在本脚本内有定义的辅助函数 */
+    /** 找出 token 区间内被调用 / 引用的、在本脚本内有定义的辅助函数 */
     function findCalls(a, b) {
       var out = [];
-      for (var k = a; k <= b; k++) {
-        var t = toks[k];
-        if (t.type !== 'ident' || BUILTIN_CALLS[t.value]) continue;
-        if (!funcs[t.value]) continue;
-        var nxt = toks[k + 1];
-        if (!nxt || nxt.type !== 'punct' || nxt.value !== '(') continue;
-        var prv = toks[k - 1];
-        if (prv && prv.type === 'punct' && (prv.value === '.' || prv.value === '?')) continue;
-        if (out.indexOf(t.value) < 0) out.push(t.value);
+      var cs = findHelperCalls(a, b);
+      for (var i = 0; i < cs.length; i++) {
+        var nm = cs[i].name;
+        if (BUILTIN_CALLS[nm]) continue;
+        if (out.indexOf(nm) < 0) out.push(nm);
       }
       return out;
     }
@@ -1747,6 +2294,14 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
       });
       stationGroups.push(g);
 
+      // 卡片数据：站对象自带的 items / 选项等对象数组（如真实应用的 items）
+      o.props.forEach(function (p) {
+        if (p.method || p.name === 'brief' || p.name === 'ctrls' || p.name === 'ans') return;
+        if (p.startIdx <= p.endIdx && toks[p.startIdx].type === 'punct' && toks[p.startIdx].value === '[' && mp[p.startIdx] === p.endIdx) {
+          addCardsContainer(g, p.startIdx, p.name, '卡片组：' + p.name);
+        }
+      });
+
       // 目录标签 k
       if (pmap.k) {
         var ks = valueShape(pmap.k);
@@ -1800,20 +2355,40 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
       if (pmap.ctrls) {
         var cs = valueShape(pmap.ctrls);
         var ctrlsStart = pmap.ctrls.startIdx, ctrlsEnd = pmap.ctrls.endIdx;
+        // ① 数据卡片：ctrls 表达式直接引用的对象数组 + 辅助函数（含 .map 回调）里用到的对象数组
+        var inlineEnv = buildCardEnv(ctrlsStart, ctrlsEnd, null);
+        scanCardsInRange(g, ctrlsStart, ctrlsEnd, inlineEnv, true);
+        var callSites = findHelperCalls(ctrlsStart, ctrlsEnd);
+        var seenH = {}, seenChain = {};
+        callSites.forEach(function (site) {
+          var keyH = site.name;
+          if (site.args && site.args.length) keyH += '(' + site.args.map(function (a) { return toks[a.s].value; }).join(',') + ')';
+          if (!seenH[keyH]) { seenH[keyH] = 1; collectHelperCards(g, site.name, site, {}, 1); }
+          // 辅助函数 return 的 + 拼接 HTML → 拼接块容器
+          var f0 = funcs[site.name];
+          if (f0 && !seenChain[site.name]) {
+            seenChain[site.name] = 1;
+            helperReturnRanges(f0).forEach(function (rg) {
+              if (rg[0] === rg[1]) return; // 单个字面量走原有容器路径
+              addChainRegion(g, rg[0], rg[1]);
+            });
+          }
+        });
         if (cs && cs.lits.length) {
           cs.lits.forEach(function (li) { addHtmlLiteralSlots(g, li, '', '控件文字'); });
           // 数组形态的控件区（每个元素一个 HTML 片段）：每块可新增 / 删除 / 复制 / 调序
           if (cs.isArray && cs.allLits) addArrayContainer(g, 'ctrlsarr', '控件块', cs.lits);
         }
-        // 间接文案：ctrls 里调用的辅助函数
-        var calls = findCalls(pmap.ctrls.startIdx, pmap.ctrls.endIdx);
-        if (calls.length) {
+        // ② ctrls 本身就是 + 拼接的字面量（或数组里的 + 拼接元素）→ 拼接块容器
+        addCtrlsChains(g, ctrlsStart, ctrlsEnd);
+        // ③ 间接文案：ctrls 里调用的辅助函数（其余文字槽）
+        if (callSites.length) {
           var seen = {};
-          calls.forEach(function (name) {
-            if (seen[name]) return;
-            seen[name] = 1;
-            var f = funcs[name];
-            collectHtmlFromRange(g, f.bodyStart, f.bodyEnd, seen, 1);
+          callSites.forEach(function (site) {
+            if (seen[site.name]) return;
+            seen[site.name] = 1;
+            var f2 = funcs[site.name];
+            if (f2) collectHtmlFromRange(g, f2.bodyStart, f2.bodyEnd, seen, 1);
           });
         }
         g.hasCtrls = true;
@@ -1907,6 +2482,8 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
       htmlRegs.forEach(function (rg) {
         if (seenReg[rg.litIdx]) return;
         seenReg[rg.litIdx] = 1;
+        // 已被数组型容器（brief / ctrls 数组）整体收录的字面量，不再单独成容器
+        if (rg.group && rg.group._arrLit && rg.group._arrLit[rg.litIdx]) return;
         var tok = toks[rg.litIdx];
         if (!tok) return;
         var dec;
@@ -2010,8 +2587,12 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
     if (!c) throw new Error('找不到要操作的内容块（请刷新页面后重试）');
     var list = c.blocks;
     var isArr = !!c.isArray;
+    var sepText = c.sep || ', ';
     var idx = b ? list.indexOf(b) : -1;
     function raw(blk) { return doc.slice(blk.rawStart, blk.rawEnd); }
+    function noLocked(blk) {
+      if (blk && blk.locked) throw new Error('这一块含动态拼接的片段，不能整体移动 / 复制 / 删除');
+    }
     function interBefore(i) {
       var prevEnd = i > 0 ? list[i - 1].rawEnd : c.rawOpenEnd;
       return doc.slice(prevEnd, list[i].rawStart);
@@ -2026,6 +2607,8 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
       var j = idx + dir;
       if (idx < 0) throw new Error('找不到要移动的块');
       if (j < 0 || j >= list.length) throw new Error(dir < 0 ? '已经在最前面了' : '已经在最后面了');
+      noLocked(b);
+      noLocked(list[j]);
       var a = Math.min(idx, j), b2 = a + 1;
       var A = list[a], B = list[b2];
       var inter = doc.slice(A.rawEnd, B.rawStart);
@@ -2033,6 +2616,7 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
     }
     if (op.type === 'remove') {
       if (idx < 0) throw new Error('找不到要删除的块');
+      noLocked(b);
       var ch;
       if (isArr) {
         if (list.length === 1) ch = { start: list[0].rawStart, end: list[0].rawEnd, text: '' };
@@ -2052,7 +2636,8 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
     }
     if (op.type === 'duplicate') {
       if (idx < 0) throw new Error('找不到要复制的块');
-      var sep = isArr ? ', ' : wsSep(idx);
+      noLocked(b);
+      var sep = isArr ? sepText : wsSep(idx);
       return { changes: [{ start: b.rawEnd, end: b.rawEnd, text: sep + raw(b) }], label: '复制' };
     }
     if (op.type === 'insert') {
@@ -2061,11 +2646,17 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
       var pos, sepI;
       if (after) {
         if (after.cid !== c.id) throw new Error('插入位置不在这个容器里');
+        noLocked(after);
         pos = after.rawEnd; sepI = list.indexOf(after);
+      } else if (c.kind === 'chain' && c.rawExprEnd > 0) {
+        // 拼接容器：追加到整条 + 链末尾（最后一块可能夹在字面量中间，不能插在它内部）
+        return { changes: [{ start: c.rawExprEnd, end: c.rawExprEnd, text: (c.sep || ' + ') + op.raw }], label: '新增' };
       } else {
-        pos = list[list.length - 1].rawEnd; sepI = list.length - 1;
+        var lastB = list[list.length - 1];
+        noLocked(lastB);
+        pos = lastB.rawEnd; sepI = list.length - 1;
       }
-      var sep2 = isArr ? ', ' : wsSep(sepI);
+      var sep2 = isArr ? sepText : wsSep(sepI);
       return { changes: [{ start: pos, end: pos, text: sep2 + op.raw }], label: '新增' };
     }
     throw new Error('不支持的操作：' + op.type);
@@ -2081,6 +2672,36 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
     texts = texts || [];
     var c = containerById(parsed, cid);
     if (!c) throw new Error('找不到要插入的容器');
+    // 数据卡片容器：每个块是一个对象字面量 {…}；仿照现有卡片或在第一张卡片的字段骨架上新建
+    if (c.kind === 'cards') {
+      var ctpl = (tplId && tplId !== '__card') ? blockById(parsed, tplId) : c.blocks[0];
+      if (!ctpl) throw new Error('没有可仿照的卡片');
+      if (ctpl.cid !== cid) throw new Error('模板不属于这个容器');
+      var dec0 = ctpl.dec, reps = [], ti = 0, fl = ctpl.fields || [];
+      for (var fi = 0; fi < fl.length; fi++) {
+        var f = fl[fi];
+        if (!f.edit || f.dyn) continue;
+        var nv = ti < texts.length ? texts[ti] : undefined; ti++;
+        if (f.kind === 'str') {
+          var sv = nv === undefined ? f.value : String(nv == null ? '' : nv);
+          if (sv === f.value) continue;
+          reps.push({ s: f.tStart, e: f.tEnd, t: escapeForJs(sv, f.quote) });
+        } else if (f.kind === 'strarr') {
+          var cur = f.items.map(function (x) { return x.value; }).join('\n');
+          var s2 = nv === undefined ? cur : String(nv == null ? '' : nv);
+          if (s2 === cur) continue;
+          var q2 = f.quote || "'";
+          var arr = s2.split(/\r?\n/).map(function (x) { return q2 + escapeForJs(x, q2) + q2; });
+          reps.push({ s: f.aStart, e: f.aEnd, t: '[' + arr.join(',') + ']' });
+        }
+      }
+      reps.sort(function (a, b) { return b.s - a.s; });
+      for (var ri = 0; ri < reps.length; ri++) {
+        var rp = reps[ri];
+        dec0 = dec0.slice(0, rp.s) + rp.t + dec0.slice(rp.e);
+      }
+      return dec0;
+    }
     var quote = c.quote || '"';
     function wrap(s) { return quote === '`' ? '`' + s + '`' : quote + s + quote; }
     if (c.kind === 'brief') {
@@ -2095,6 +2716,8 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
       if (tpl.cid !== cid) throw new Error('模板不属于这个容器');
       dec = replaceHtmlTexts(tpl.dec, texts);
     }
+    // 模板里无法静态还原的 ${…} 占位不能变成 NUL 字符写进源码
+    dec = dec.split(HOLE).join('');
     if (!c.js) return dec;
     var esc = escapeForJs(dec, quote);
     return c.isArray ? wrap(esc) : esc;
@@ -2301,30 +2924,34 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
   function containerLabel(c) {
     if (c.kind === 'brief') return '引导语段落（每段是一个字符串）';
     if (c.kind === 'ctrlsarr') return '控件块（每个元素是一段 HTML）';
+    if (c.kind === 'cards') return (c.desc || '卡片组') + '（数据卡片 · 每块 = 一张卡片，顺序即显示顺序）';
+    if (c.kind === 'chain') return (c.desc || '内容区') + (c.depth ? ' · 内部嵌套（第 ' + (c.depth + 1) + ' 层）' : '') + ' · + 拼接';
     return (c.desc || '内容区') + (c.depth ? ' · 内部嵌套（第 ' + (c.depth + 1) + ' 层）' : '');
   }
   function blockItemHtml(b, i, n) {
-    var pv = b.preview ? esc(b.preview) : '<span class="bdim">（装饰块 · 无文字）</span>';
+    var pv = b.preview ? esc(b.preview) : (b.card ? '<span class="bdim">（空卡片 · 文字留空）</span>' : '<span class="bdim">（装饰块 · 无文字）</span>');
     var tags = '';
     // 块本身带文字、内部又含图片（如图片 + 图注 / 图 + 说明）：额外标出“图片”
-    if (b.hasImg && !b.hasSub && b.texts && b.texts.length) {
+    if (b.hasImg && !b.hasSub && ((b.texts && b.texts.length) || b.card)) {
       var it = '含图片' + (b.imgAlt ? '：' + b.imgAlt : '') + (b.imgFile ? '（' + b.imgFile + '）' : '');
       tags += '<span class="bbadge pic" title="' + escAttr(it) + '">图片</span>';
     }
     if (b.hasHook) tags += '<span class="bbadge hook" title="含 data-act / data-i / onclick 等交互标记，删除或复制后请检查对应交互是否仍正常">交互</span>';
     if (b.hasId) tags += '<span class="bbadge bid" title="含 id 属性，脚本可能引用它；删除或复制后请检查">id</span>';
-    if (b.hasHole) tags += '<span class="bbadge hole" title="含 ${…} 动态片段；以它为模板新增时会按普通文字保留，不再随参数变化">${}</span>';
-    return '<li class="blk" data-bid="' + b.id + '" data-cid="' + b.cid + '">' +
+    if (b.locked) tags += '<span class="bbadge hole" title="这一块夹在动态拼接的片段里，不能整体移动 / 复制 / 删除；它的文字仍可在上方表单里修改">动态</span>';
+    else if (b.hasHole) tags += '<span class="bbadge hole" title="含 ${…} 动态片段；以它为模板新增时会按普通文字保留，不再随参数变化">${}</span>';
+    var lk = b.locked ? ' disabled title="这一块含动态拼接片段，不能整体移动 / 复制 / 删除"' : '';
+    return '<li class="blk' + (b.locked ? ' locked' : '') + '" data-bid="' + b.id + '" data-cid="' + b.cid + '">' +
       '<span class="bn">' + (i + 1) + '</span>' +
       '<span class="btag" title="' + escAttr(b.desc) + '">' + esc(b.kindLabel) + '</span>' +
       '<span class="bp" title="' + escAttr(b.desc + (b.preview ? ' · ' + b.preview : '')) + '">' + pv + '</span>' +
       tags +
       '<span class="bops">' +
-      '<button class="bop" data-bop="up" data-bid="' + b.id + '"' + (i === 0 ? ' disabled' : '') + ' title="上移一位">↑</button>' +
-      '<button class="bop" data-bop="down" data-bid="' + b.id + '"' + (i === n - 1 ? ' disabled' : '') + ' title="下移一位">↓</button>' +
-      '<button class="bop" data-bop="dup" data-bid="' + b.id + '" title="在它后面复制一份相同的块">复制</button>' +
-      '<button class="bop" data-bop="add" data-bid="' + b.id + '" title="在它后面新增一块（可仿照它的样式）">＋</button>' +
-      '<button class="bop del" data-bop="del" data-bid="' + b.id + '" title="删除这一块">删除</button>' +
+      '<button class="bop" data-bop="up" data-bid="' + b.id + '"' + (lk || (i === 0 ? ' disabled title="上移一位"' : ' title="上移一位"')) + '>↑</button>' +
+      '<button class="bop" data-bop="down" data-bid="' + b.id + '"' + (lk || (i === n - 1 ? ' disabled title="下移一位"' : ' title="下移一位"')) + '>↓</button>' +
+      '<button class="bop" data-bop="dup" data-bid="' + b.id + '"' + (lk || ' title="在它后面复制一份相同的块"') + '>复制</button>' +
+      '<button class="bop" data-bop="add" data-bid="' + b.id + '"' + (lk || ' title="在它后面新增一块（可仿照它的样式）"') + '>＋</button>' +
+      '<button class="bop del" data-bop="del" data-bid="' + b.id + '"' + (lk || ' title="删除这一块"') + '>删除</button>' +
       '</span></li>';
   }
   function containerHtml(c) {
@@ -2348,7 +2975,7 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
       '<span class="bar">' + (open ? '▾' : '▸') + '</span>内容块 · ' + total + ' 块（' + cs.length + ' 个容器）' +
       '<span class="bsub">图片与文字可调序 · 可新增 / 删除 / 复制</span></button></div>';
     if (!open) return out;
-    out += '<div class="blocks"><div class="blk-tip">每行是一块（图片、卡片、按钮、段落、标题都在里面）：点 <b>↑ ↓</b> 调整先后，<b>复制</b> / <b>删除</b> / <b>＋</b> 增删；带缩进的“内部嵌套”容器是上一行某块里面的结构（例如卡片里的图片与文字）。</div>';
+    out += '<div class="blocks"><div class="blk-tip">每行是一块（图片、卡片、按钮、段落、标题都在里面）：点 <b>↑ ↓</b> 调整先后，<b>复制</b> / <b>删除</b> / <b>＋</b> 增删；带缩进的“内部嵌套”容器是上一行某块里面的结构（例如卡片里的图片与文字）。标注 <b>卡片组</b> 的容器由数据数组（items / 题目等）生成，每块就是一张卡片，调序即改变显示顺序；标“动态”的块夹在动态拼接片段里，只能改文字、不能整块搬动。</div>';
     cs.forEach(function (c) { out += containerHtml(c); });
     out += '</div>';
     return out;
@@ -2601,6 +3228,14 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
   var ins = null;
   function insertTemplates(c) {
     var opts = [];
+    if (c.kind === 'cards') {
+      c.blocks.forEach(function (b, i) {
+        var label = '仿照第 ' + (i + 1) + ' 张（' + b.kindLabel + (b.preview ? ' · ' + b.preview.slice(0, 20) : '') + '）';
+        opts.push({ value: b.id, label: label });
+      });
+      opts.push({ value: '__card', label: '空白卡片（沿用第 1 张的字段，文字留空）' });
+      return opts;
+    }
     c.blocks.forEach(function (b, i) {
       var label = '仿照第 ' + (i + 1) + ' 块（' + b.desc + '）' + (b.preview ? ' · ' + b.preview.slice(0, 18) : ' · 原样复制');
       opts.push({ value: b.id, label: label });
@@ -2612,6 +3247,18 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
   }
   function insertFields(c, tplId) {
     if (c.kind === 'brief') return [{ label: '段落内容（可用 <em> 强调、<b> 加粗）', value: '' }];
+    if (c.kind === 'cards') {
+      var blank = !tplId || tplId === '__card';
+      var tb = blank ? (c.blocks[0] || null) : CORE.blockById(state.parsed, tplId);
+      if (!tb) return [];
+      var cf = [];
+      (tb.fields || []).forEach(function (f) {
+        if (!f.edit || f.dyn) return;
+        if (f.kind === 'str') cf.push({ label: f.label, value: blank ? '' : f.value });
+        else if (f.kind === 'strarr') cf.push({ label: f.label, value: blank ? '' : f.items.map(function (x) { return x.value; }).join('\n') });
+      });
+      return cf;
+    }
     if (CORE.BLANK_DEFS[tplId]) return CORE.BLANK_DEFS[tplId].fields.map(function (f) { return { label: f, value: '' }; });
     var b = CORE.blockById(state.parsed, tplId);
     if (!b) return [];

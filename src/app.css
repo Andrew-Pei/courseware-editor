@@ -313,6 +313,8 @@ dialog::backdrop { background: rgba(3, 6, 12, .68); backdrop-filter: blur(3px); 
 .blk .bp { flex: 1 1 auto; min-width: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .blk .btag { background: rgba(91, 157, 255, .12); }
 .blk .bdim { color: var(--dim); font-style: normal; }
+.blk.locked .bp { color: var(--dim); }
+.blk.locked .btag { background: rgba(255, 255, 255, .05); color: var(--dim); }
 /* 容器：随嵌套层级加左侧色条，便于看清“内部结构”属于上一层的哪一块 */
 .bcont { position: relative; }
 .bcont .bcont { border-left-color: rgba(55, 226, 213, .35); }
