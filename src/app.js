@@ -154,11 +154,16 @@
   function containerLabel(c) {
     if (c.kind === 'brief') return '引导语段落（每段是一个字符串）';
     if (c.kind === 'ctrlsarr') return '控件块（每个元素是一段 HTML）';
-    return (c.desc || '内容区') + (c.depth ? ' · 第 ' + (c.depth + 1) + ' 层' : '');
+    return (c.desc || '内容区') + (c.depth ? ' · 内部嵌套（第 ' + (c.depth + 1) + ' 层）' : '');
   }
   function blockItemHtml(b, i, n) {
-    var pv = b.preview ? esc(b.preview) : '<span class="bdim">（无文字内容）</span>';
+    var pv = b.preview ? esc(b.preview) : '<span class="bdim">（装饰块 · 无文字）</span>';
     var tags = '';
+    // 块本身带文字、内部又含图片（如图片 + 图注 / 图 + 说明）：额外标出“图片”
+    if (b.hasImg && !b.hasSub && b.texts && b.texts.length) {
+      var it = '含图片' + (b.imgAlt ? '：' + b.imgAlt : '') + (b.imgFile ? '（' + b.imgFile + '）' : '');
+      tags += '<span class="bbadge pic" title="' + escAttr(it) + '">图片</span>';
+    }
     if (b.hasHook) tags += '<span class="bbadge hook" title="含 data-act / data-i / onclick 等交互标记，删除或复制后请检查对应交互是否仍正常">交互</span>';
     if (b.hasId) tags += '<span class="bbadge bid" title="含 id 属性，脚本可能引用它；删除或复制后请检查">id</span>';
     if (b.hasHole) tags += '<span class="bbadge hole" title="含 ${…} 动态片段；以它为模板新增时会按普通文字保留，不再随参数变化">${}</span>';
@@ -193,10 +198,10 @@
     var open = !!state.openBlocks[g.id];
     var out = '<div class="blockbar">' +
       '<button class="blktoggle" data-blk-toggle="' + g.id + '" title="展开后可以新增 / 删除 / 复制 / 上下调序内容块（段落、卡片、图片、按钮等）">' +
-      '<span class="bar">' + (open ? '▾' : '▸') + '</span>内容块 · ' + total + ' 块' +
-      '<span class="bsub">可新增 / 删除 / 复制 / 调序</span></button></div>';
+      '<span class="bar">' + (open ? '▾' : '▸') + '</span>内容块 · ' + total + ' 块（' + cs.length + ' 个容器）' +
+      '<span class="bsub">图片与文字可调序 · 可新增 / 删除 / 复制</span></button></div>';
     if (!open) return out;
-    out += '<div class="blocks">';
+    out += '<div class="blocks"><div class="blk-tip">每行是一块（图片、卡片、按钮、段落、标题都在里面）：点 <b>↑ ↓</b> 调整先后，<b>复制</b> / <b>删除</b> / <b>＋</b> 增删；带缩进的“内部嵌套”容器是上一行某块里面的结构（例如卡片里的图片与文字）。</div>';
     cs.forEach(function (c) { out += containerHtml(c); });
     out += '</div>';
     return out;

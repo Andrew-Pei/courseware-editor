@@ -499,6 +499,46 @@
   }
   function nodeDesc(node) { return node.tag + (node.cls ? '.' + node.cls.trim().split(/\s+/).join('.') : ''); }
 
+  /** 取图片地址里的文件名（内嵌 data: 图片统一显示“内嵌图片”） */
+  function mediaFileName(src) {
+    src = String(src == null ? '' : src);
+    if (!src) return '';
+    if (/^data:/i.test(src)) return '内嵌图片';
+    var m = /[^\\\/?#]+(?=[?#]|$)/.exec(src);
+    return m ? m[0] : '';
+  }
+  /** 检查一个节点（含其后代）里是否含图片 / 画布 / 矢量图形，用于块的预览与徽标 */
+  function inspectMedia(node) {
+    var info = { imgCount: 0, imgAlt: '', imgFile: '', svgCount: 0, canvasCount: 0 };
+    function takeImg(n) {
+      info.imgCount++;
+      if (info.imgCount === 1) {
+        info.imgAlt = String((n.attrs && n.attrs.alt) || '').replace(/\s+/g, ' ').trim();
+        info.imgFile = mediaFileName(n.attrs && n.attrs.src);
+      }
+    }
+    (function walk(n) {
+      if (n.tag === 'img') { takeImg(n); return; }
+      if (n.tag === 'svg') { info.svgCount++; return; }
+      if (n.tag === 'canvas') { info.canvasCount++; return; }
+      for (var i = 0; i < n.children.length; i++) { var c = n.children[i]; if (!c.text) walk(c); }
+    })(node);
+    return info;
+  }
+  /** 把媒体信息压成一句可读的说明，例如「图片：创生之柱 · image19.png」 */
+  function mediaLabel(media) {
+    if (media.imgCount) {
+      var a = media.imgAlt, f = media.imgFile;
+      var s = '图片：' + (a || f || '（未命名）');
+      if (a && f) s += ' · ' + f;
+      if (media.imgCount > 1) s += '（共 ' + media.imgCount + ' 张）';
+      return s;
+    }
+    if (media.canvasCount) return '动态画布（Canvas）';
+    if (media.svgCount) return '图标 / 图形（SVG）';
+    return '';
+  }
+
   /** 区域的“主容器”：沿“唯一块子元素”链下钻，取最后一个仍有块子元素的节点；区域有多个顶层元素时以区域根为虚拟容器 */
   function primaryBlockContainer(rootNode) {
     var tops = [];
@@ -622,18 +662,26 @@
       var preview = '';
       for (var t = 0; t < texts.length; t++) preview += (t ? ' ' : '') + texts[t].value;
       preview = preview.replace(/\s+/g, ' ').trim();
+      var media = inspectMedia(node);
+      var kindLabel = BLOCK_LABELS[node.tag] || node.tag;
       if (!preview) {
         var at = node.attrs || {};
         preview = String(at.alt || at['aria-label'] || at.value || at.placeholder || at.title || '').replace(/\s+/g, ' ').trim();
       }
+      if (!preview) preview = mediaLabel(media);
+      // 不含文字的纯图片块（如 <figure class="fig"><img></figure> 或 <img> 本身）直接标成“图片”
+      if (!texts.length && media.imgCount) kindLabel = '图片';
+      else if (!texts.length && media.canvasCount && !media.svgCount) kindLabel = '画布';
+      else if (!texts.length && media.svgCount) kindLabel = '图形';
       return {
         id: newBlockId(), cid: cid, tag: node.tag, cls: node.cls || '',
-        kindLabel: BLOCK_LABELS[node.tag] || node.tag,
+        kindLabel: kindLabel,
         desc: nodeDesc(node), preview: preview.slice(0, 90),
         texts: texts, rawStart: rawStart, rawEnd: rawEnd, dec: dec,
         hasHole: dec.indexOf(HOLE) >= 0,
         hasId: /\bid\s*=\s*["']/.test(dec),
         hasHook: /data-act\s*=|data-item\s*=|data-i\s*=|onclick\s*=|oninput\s*=/.test(dec),
+        hasImg: media.imgCount > 0, imgAlt: media.imgAlt, imgFile: media.imgFile, hasSub: false,
         quote: region.quote || null, isTmpl: !!region.isTmpl
       };
     }
@@ -662,7 +710,11 @@
         if (depth >= BLOCK_MAX_DEPTH) return;
         for (var j = 0; j < nodes.length; j++) {
           var sub = subBlockContainer(nodes[j]);
-          if (sub && sub !== node) add(sub, depth + 1);
+          if (sub && sub !== node) {
+            // 这一块的内部结构会作为下一层容器单独列出，避免在父块上重复显示“图片”徽标
+            c.blocks[j].hasSub = true;
+            add(sub, depth + 1);
+          }
         }
       })(primary, 0);
     }
@@ -684,16 +736,23 @@
           kindLabel: kind === 'brief' ? '段落' : '控件块', desc: desc,
           preview: '', texts: [], rawStart: tok.start, rawEnd: tok.end, dec: dec.text,
           hasHole: dec.text.indexOf(HOLE) >= 0, hasId: false, hasHook: false,
+          hasImg: false, imgAlt: '', imgFile: '', hasSub: false,
           quote: dec.quote, isTmpl: tok.type === 'tmpl'
         };
         if (kind === 'brief') {
           b.preview = dec.text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
           b.texts = [{ value: dec.text, label: '段落（可用 <em> 强调、<b> 加粗）' }];
         } else {
-          b.texts = collectTexts(buildHtmlTree(dec.text), true);
+          var arrTree = buildHtmlTree(dec.text);
+          b.texts = collectTexts(arrTree, true);
           var pv = '';
           for (var t = 0; t < b.texts.length; t++) pv += (t ? ' ' : '') + b.texts[t].value;
           b.preview = pv.replace(/\s+/g, ' ').trim().slice(0, 90);
+          var media = inspectMedia(arrTree);
+          b.hasImg = media.imgCount > 0; b.imgAlt = media.imgAlt; b.imgFile = media.imgFile;
+          if (!b.preview) b.preview = mediaLabel(media);
+          if (!b.texts.length && media.imgCount) b.kindLabel = '图片';
+          else if (!b.texts.length && media.canvasCount && !media.svgCount) b.kindLabel = '画布';
           b.hasId = /\bid\s*=\s*["']/.test(dec.text);
           b.hasHook = /data-act\s*=|data-item\s*=|data-i\s*=|onclick\s*=|oninput\s*=/.test(dec.text);
         }
@@ -702,8 +761,11 @@
       return c;
     }
 
-    /** 静态 DOM 课件（没有 steps 的纯版面课件）：按 section 提取块；没有 section 时退回 body */
-    function addStaticBlockContainers() {
+    /**
+     * 静态 DOM 版面（按 section 提取块；没有 section 时退回 body）。
+     * skipEmpty=true 用于 steps 课件：只收有文字槽位的静态页（封面 / 结束页），跳过由脚本动态填充的课件骨架页。
+     */
+    function addStaticBlockContainers(skipEmpty) {
       var tree = buildHtmlTree(doc);
       var sections = [];
       (function walk(n) {
@@ -718,12 +780,14 @@
         for (var i = 0; i < sections.length; i++) {
           var s = sections[i];
           if (!s.closed) continue;
+          if (skipEmpty && !secGroups[i].slots.length) continue;
           addHtmlContainers(secGroups[i], {
             js: false, base: s.start, text: doc.slice(s.start, s.end), quote: null, isTmpl: false, title: '页面'
           });
         }
         return;
       }
+      if (skipEmpty) return;
       // 退回：整个 body 作为一个区域
       var body = null;
       (function find(n) {
@@ -1291,6 +1355,8 @@
         if (!/<[a-zA-Z]/.test(dec.text)) return;
         addHtmlContainers(rg.group, { js: true, bnd: dec.bnd, text: dec.text, quote: dec.quote, isTmpl: tok.type === 'tmpl', title: '控件区' });
       });
+      // 交互课件里的静态版面（封面 / 结束页等，有文字槽位的那些）：图片与标题 / 说明同样可以调序
+      addStaticBlockContainers(true);
     }
 
     function finishGroups() {
